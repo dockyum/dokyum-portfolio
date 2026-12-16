@@ -1,20 +1,8 @@
-import { AskDocky } from "@/components/landing/ask-docky";
-import { AskDockyTrigger } from "@/components/landing/ask-docky-trigger";
-import { ProjectRunway } from "@/components/landing/project-runway";
-import { projects } from "@/content/projects";
+import { IslandLanding } from "@/components/island/island-landing";
+import { buildIslandData, islandHeadline } from "@/island/data";
+
+import "@/island/island.css";
 
 export default function HomePage() {
-  const twinConnected = Boolean(process.env.TWIN_API_URL);
-
-  return (
-    <main className="landing-page">
-      <ProjectRunway projects={projects} />
-      {twinConnected ? (
-        <>
-          <AskDocky />
-          <AskDockyTrigger />
-        </>
-      ) : null}
-    </main>
-  );
+  return <IslandLanding data={buildIslandData()} headline={islandHeadline} />;
 }

@@ -5,6 +5,7 @@ import "@fontsource-variable/geist-mono/wght.css";
 import "@fontsource/instrument-serif/400.css";
 import "pretendard/dist/web/variable/pretendardvariable.css";
 
+import { SiteChrome } from "@/components/site-chrome";
 import { SiteHeader } from "@/components/site-header";
 import { SiteFooter } from "@/components/site-footer";
 import { resolveSiteUrl } from "@/lib/site-url";
@@ -53,9 +54,13 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
   return (
     <html lang="ko" data-scroll-behavior="smooth">
       <body>
-        <SiteHeader />
+        <SiteChrome>
+          <SiteHeader />
+        </SiteChrome>
         {children}
-        <SiteFooter />
+        <SiteChrome>
+          <SiteFooter />
+        </SiteChrome>
       </body>
     </html>
   );
