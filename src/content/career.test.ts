@@ -12,7 +12,7 @@ describe("career content", () => {
       "룩코",
       "올스케이프",
     ]);
-    expect(careerEntries[0].period).toBe("2025.05–2026.02");
+    expect(careerEntries[0].period).toBe("2025.05–2026.01");
     expect(careerEntries.at(-1)?.period).toBe("2018.12–2020.10");
   });
 

@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     template: "%s — dokyum kim",
   },
   description:
-    "발명으로 세상을 이롭게 만들자는 마음으로 제품을 만드는 dokyum kim의 포트폴리오입니다.",
+    "운영 병목을 제품으로 바꿔 비용·매출을 숫자로 증명하는 0→1 PM, dokyum kim의 포트폴리오입니다.",
   authors: [{ name: "dokyum kim" }],
   creator: "dokyum kim",
   alternates: {
@@ -30,21 +30,21 @@ export const metadata: Metadata = {
     locale: "ko_KR",
     type: "website",
     title: "dokyum kim — Product Portfolio",
-    description: "발명으로 세상을 이롭게 만들자.",
+    description: "운영 병목을 제품으로 바꿔 비용·매출을 숫자로 증명하는 0→1 PM.",
     url: "/",
     images: [
       {
         url: "/og.png",
         width: 1200,
         height: 630,
-        alt: "DOKYUM KIM — Invent to Benefit the World",
+        alt: "DOKYUM KIM — 운영 병목을 제품으로 바꿔 비용·매출을 숫자로 증명하는 0→1 PM",
       },
     ],
   },
   twitter: {
     card: "summary_large_image",
     title: "dokyum kim — Product Portfolio",
-    description: "발명으로 세상을 이롭게 만들자.",
+    description: "운영 병목을 제품으로 바꿔 비용·매출을 숫자로 증명하는 0→1 PM.",
     images: ["/og.png"],
   },
 };

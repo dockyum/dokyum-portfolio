@@ -56,7 +56,7 @@ export const projects = [
     overviewLine: "건설 현장의 출력과 작업을 앱으로 기록해 건설사 제출용 작업일지를 만드는 시스템",
     tags: ["#0to1", "#E2E", "#운영프로세스개선", "#AI업무적용"],
     role: "PO · 기획 · 운영 관리",
-    period: "2025.05–2026.02",
+    period: "2025.05–2026.01",
     team: "10명 · B.E. 2 · 현장 관리 4 · 운영 4",
     product: "앱 (현장용) · 웹 어드민 (사무실용)",
     tools: "Notion / Linear · Figma · Lovable / Claude Code",

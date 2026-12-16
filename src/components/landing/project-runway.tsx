@@ -11,7 +11,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 
 import { projectKindLabels, type Project } from "@/content/projects";
 
-const thesisLines = ["발명으로", "세상을 이롭게 만들자"] as const;
+const thesisLines = ["운영 병목을 제품으로 바꿔", "비용·매출을 숫자로 증명하는 0→1 PM"] as const;
 const thesisWords = thesisLines.map((line) => line.split(" "));
 const DRIFT_SPEED = 26; // px per second
 const DRAG_THRESHOLD = 6;
@@ -220,7 +220,7 @@ export function ProjectRunway({ projects }: { projects: readonly Project[] }) {
   return (
     <section className="landing-hero" aria-labelledby="landing-title">
       <div className="landing-thesis">
-        <p>INVENT TO BENEFIT THE WORLD</p>
+        <p>PRODUCT MANAGER · PRODUCT OWNER</p>
         <h1 id="landing-title">
           {thesisWords.map((words, lineIndex) => {
             const wordStart = thesisWords

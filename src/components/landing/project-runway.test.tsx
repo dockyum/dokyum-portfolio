@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { projects } from "@/content/projects";
 import { ProjectRunway } from "./project-runway";
 
-const thesis = "발명으로 세상을 이롭게 만들자";
+const thesis = "운영 병목을 제품으로 바꿔 비용·매출을 숫자로 증명하는 0→1 PM";
 
 function primaryCard(name: string) {
   return screen.getByRole("link", { name: `${name} 프로젝트 보기` });
@@ -38,10 +38,15 @@ describe("ProjectRunway", () => {
     const { container } = render(<ProjectRunway projects={projects} />);
     const words = Array.from(container.querySelectorAll<HTMLElement>(".landing-thesis-word"));
     expect(words.map((word) => word.textContent?.trim())).toEqual([
-      "발명으로",
-      "세상을",
-      "이롭게",
-      "만들자",
+      "운영",
+      "병목을",
+      "제품으로",
+      "바꿔",
+      "비용·매출을",
+      "숫자로",
+      "증명하는",
+      "0→1",
+      "PM",
     ]);
     const delays = words.map((word) => Number.parseFloat(word.style.animationDelay));
     for (let index = 1; index < delays.length; index += 1) {
