@@ -33,6 +33,7 @@ pnpm dev
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis REST 인증 토큰 |
 | `TWIN_API_URL` | ai-twin 호스트. 비우면 랜딩의 Ask docky 채팅이 렌더되지 않습니다 |
 | `TWIN_PROXY_SECRET` | 선택. ai-twin 프록시 호출을 식별하는 공유 시크릿 |
+| `ASK_MODEL` | 선택. `/api/ask`가 부를 AI Gateway 모델. 기본 `openai/gpt-5-mini`(무료 등급). Anthropic 모델은 Gateway 크레딧이 필요합니다 |
 
 `NEXT_PUBLIC_SITE_URL`이 없으면 Vercel의 `VERCEL_PROJECT_PRODUCTION_URL`을 사용하고, 그 값도 없으면 `http://localhost:3000`을 사용합니다.
 
@@ -48,12 +49,22 @@ pnpm dev
 - `/work/touchpoint`
 - `/api/visitors` — 익명 방문자 수 API
 - `/api/chat` — ai-twin 프록시 (랜딩 Ask docky 채팅)
+- `/api/ask` — 포트폴리오 콘텐츠만 근거로 답하는 질문 API. `{ question, history? }` → `{ answer, grounded, slugs }`. 방문자당 시간 20회, 사이트 하루 400회
+
 - `/dokyum-kim-portfolio.pdf` — 포트폴리오 PDF
 
 ## Verification
 
 ```bash
 pnpm verify
+```
+
+`/api/ask` 답변 판정(실제 모델 호출, 12문항: 숫자가 사이트 문구에 있는지, 사이트에 없는 질문을 모른다고 하는지):
+
+```bash
+vercel env pull .env.local   # VERCEL_OIDC_TOKEN
+set -a; . ./.env.local; set +a
+ASK_EVAL=1 pnpm vitest run src/ask/answer.eval.test.ts
 ```
 
 ## Privacy
