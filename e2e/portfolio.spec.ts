@@ -51,9 +51,9 @@ async function openCard(page: Page, name: string) {
   await card.click();
 }
 
-test("landing CTA, project journey, and PDF are available", async ({ page, request }) => {
+test("Work page CTA, project journey, and PDF are available", async ({ page, request }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/work");
 
   await expect(page.getByRole("heading", { name: /비용·매출을 숫자로 증명하는 0→1 PM/ })).toBeVisible();
   const footer = page.locator(".site-footer");
@@ -78,10 +78,10 @@ test("landing CTA, project journey, and PDF are available", async ({ page, reque
   expect(pdf.headers()["content-type"]).toContain("application/pdf");
 });
 
-test("every landing card opens its project on the first activation", async ({ page }) => {
+test("every Work page card opens its project on the first activation", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   for (const [name, route] of projectLinks) {
-    await page.goto("/");
+    await page.goto("/work");
     await openCard(page, name);
     await expect(page).toHaveURL(new RegExp(`${route}$`));
   }
@@ -126,7 +126,7 @@ test("Career shows employment from 2018 before independent projects", async ({ p
 
 test("desktop Work navigation opens on hover and reaches every work project", async ({ page }) => {
   for (const [name, route] of workLinks) {
-    await page.goto("/");
+    await page.goto("/work");
     await page.getByRole("button", { name: "프로젝트 메뉴" }).hover();
     const menu = page.locator("#work-menu");
     await expect(menu).toBeVisible();
@@ -137,7 +137,7 @@ test("desktop Work navigation opens on hover and reaches every work project", as
 });
 
 test("Work closes again once the pointer leaves it", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/work");
   await page.getByRole("button", { name: "프로젝트 메뉴" }).hover();
   await expect(page.locator("#work-menu")).toBeVisible();
   await page.mouse.move(400, 500);
@@ -152,7 +152,7 @@ test("project logos keep their proportions and Korean titles wrap by word", asyn
     }
   });
 
-  await page.goto("/");
+  await page.goto("/work");
   await page.waitForTimeout(300);
   expect(aspectRatioWarnings).toEqual([]);
 
@@ -188,7 +188,7 @@ test("visitor footer stays usable when Redis is unavailable", async ({ page }) =
       body: '{"count":null}',
     }),
   );
-  await page.goto("/");
+  await page.goto("/work");
   await expect(page.locator(".site-visitor")).toContainText("VISITORS —");
 });
 
@@ -198,7 +198,7 @@ test("mobile layout keeps navigation and content inside the viewport", async ({ 
     { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.goto("/");
+    await page.goto("/work");
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
     ).toBe(false);
@@ -214,14 +214,14 @@ test("mobile layout keeps navigation and content inside the viewport", async ({ 
 test("mobile cards show their captions without hovering", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/work");
   const caption = primaryCards(page).first().locator(".project-card-caption");
   await expect(caption).toHaveCSS("opacity", "1");
   await expect(caption).toContainText("Snode");
 });
 
-test("landing uses the approved editorial type roles", async ({ page }) => {
-  await page.goto("/");
+test("Work page uses the approved editorial type roles", async ({ page }) => {
+  await page.goto("/work");
   const labelFont = await page.locator(".landing-thesis > p").evaluate(
     (element) => getComputedStyle(element).fontFamily,
   );
@@ -233,8 +233,8 @@ test("landing uses the approved editorial type roles", async ({ page }) => {
   await expect(page.locator(".landing-masthead")).toHaveCount(0);
 });
 
-test("landing entrance is staged and reduced-motion safe", async ({ page }) => {
-  await page.goto("/");
+test("Work page entrance is staged and reduced-motion safe", async ({ page }) => {
+  await page.goto("/work");
   const delays = await Promise.all(
     entranceSelectors.map((selector) =>
       page.locator(selector).evaluate((element) => getComputedStyle(element).animationDelay),
@@ -250,7 +250,7 @@ test("landing entrance is staged and reduced-motion safe", async ({ page }) => {
 });
 
 test("Work dropdown rows keep the editorial grid across the full menu width", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/work");
   await page.getByRole("button", { name: "프로젝트 메뉴" }).click();
   const menu = page.locator("#work-menu");
   const menuWidth = (await menu.boundingBox())!.width;
@@ -279,7 +279,7 @@ test("runway cards vary in size on one baseline and the hovered card grows with 
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/work");
   const cards = primaryCards(page);
   await expect(cards).toHaveCount(projectLinks.length);
   const boxes = await Promise.all((await cards.all()).map((card) => card.boundingBox()));
@@ -299,7 +299,7 @@ test("runway cards vary in size on one baseline and the hovered card grows with 
 });
 
 test("the runway drifts left on its own and pauses while a card is hovered", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/work");
   await page.waitForTimeout(1500);
   const before = await runwayOffset(page);
   await page.waitForTimeout(800);
@@ -318,14 +318,14 @@ test("dragging the runway with the mouse moves the strip without opening a card"
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/work");
   const y = await runwayGrabPoint(page);
   await page.mouse.move(600, y);
   await page.mouse.down();
   await page.mouse.move(300, y, { steps: 12 });
   await page.mouse.up();
   expect(await runwayOffset(page)).toBeGreaterThan(200);
-  await expect(page).toHaveURL(/\/$/);
+  await expect(page).toHaveURL(/\/work$/);
 });
 
 test("detail and career heroes share the entrance and respect reduced motion", async ({ page }) => {
@@ -339,7 +339,7 @@ test("detail and career heroes share the entrance and respect reduced motion", a
   await expect(page.locator(".career-hero")).toHaveCSS("animation-duration", "0s");
   await page.goto("/work/touchpoint");
   await expect(page.locator(".work-hero")).toHaveCSS("animation-duration", "0s");
-  await page.goto("/");
+  await page.goto("/work");
   await expect(page.locator(".landing-thesis-word").first()).toHaveCSS("animation-duration", "0s");
 });
 
