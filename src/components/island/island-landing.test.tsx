@@ -13,6 +13,10 @@ const engine = vi.hoisted(() => {
 
 vi.mock("@/island/engine", () => ({ mount: engine.mount }));
 
+const visits = vi.hoisted(() => ({ getVisitorCount: vi.fn(() => Promise.resolve(1)) }));
+
+vi.mock("@/components/visitor-count", () => visits);
+
 const data = buildIslandData();
 
 function stubWebGL2(available: boolean) {
@@ -32,9 +36,17 @@ describe("IslandLanding", () => {
   beforeEach(() => {
     engine.mount.mockClear();
     engine.dispose.mockClear();
+    visits.getVisitorCount.mockClear();
   });
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it("registers the visit even when the island cannot start", async () => {
+    stubWebGL2(false);
+    render(<IslandLanding data={data} headline={islandHeadline} />);
+
+    await waitFor(() => expect(visits.getVisitorCount).toHaveBeenCalledTimes(1));
   });
 
   it("starts the engine on its own shell and disposes it when the page goes away", async () => {

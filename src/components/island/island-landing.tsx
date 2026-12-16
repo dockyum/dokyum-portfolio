@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import type { IslandData } from "@/island/data";
+import { getVisitorCount } from "@/components/visitor-count";
 
 type IslandLandingProps = {
   data: IslandData;
@@ -74,6 +75,11 @@ function ProjectIndex({ data, headline, focusable }: IslandLandingProps & { focu
 export function IslandLanding({ data, headline }: IslandLandingProps) {
   const rootRef = useRef<HTMLElement>(null);
   const [failed, setFailed] = useState(false);
+
+  // The site footer, which normally registers the visit, stays off "/", so the landing registers it itself.
+  useEffect(() => {
+    getVisitorCount().catch(() => {});
+  }, []);
 
   useEffect(() => {
     const root = rootRef.current;

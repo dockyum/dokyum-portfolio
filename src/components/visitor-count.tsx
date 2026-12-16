@@ -22,7 +22,8 @@ async function requestVisitorCount(): Promise<number | null> {
   return isValidVisitorCount(nextCount) ? nextCount : null;
 }
 
-function getVisitorCount(): Promise<number | null> {
+/** Registers this visit once per page load (shared with any rendered counter) and resolves the total. */
+export function getVisitorCount(): Promise<number | null> {
   if (inFlightVisitorCountRequest) {
     return inFlightVisitorCountRequest;
   }
