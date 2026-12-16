@@ -31,7 +31,7 @@ pnpm dev
 | `NEXT_PUBLIC_SITE_URL` | canonical URL과 소셜 메타데이터에 사용할 사이트 주소 |
 | `UPSTASH_REDIS_REST_URL` | Upstash Redis REST endpoint |
 | `UPSTASH_REDIS_REST_TOKEN` | Upstash Redis REST 인증 토큰 |
-| `TWIN_API_URL` | ai-twin 호스트. 비우면 랜딩의 Ask docky 채팅이 렌더되지 않습니다 |
+| `TWIN_API_URL` | ai-twin 호스트. 비우면 `/work`의 Ask docky 채팅이 렌더되지 않습니다 |
 | `TWIN_PROXY_SECRET` | 선택. ai-twin 프록시 호출을 식별하는 공유 시크릿 |
 | `ASK_MODEL` | 선택. `/api/ask`가 부를 AI Gateway 모델. 기본 `openai/gpt-5-mini`(무료 등급). Anthropic 모델은 Gateway 크레딧이 필요합니다 |
 
@@ -39,7 +39,8 @@ pnpm dev
 
 ## Routes
 
-- `/` — 포트폴리오 홈
+- `/` — 포트폴리오 홈. 프로젝트 현장이 놓인 3D 섬(three.js r170, `src/island/engine.js`)이며 질문 입력창은 `/api/ask`를 씁니다. `?view=<slug>`, `?hour=`, `?intro=`, `?q=high|low`, `?story=1&slide=n` 쿼리를 받습니다
+- `/work` — 프로젝트 목록(카드 러너웨이)
 - `/career` — 경력 및 타임라인
 - `/work/snode`
 - `/work/coffeeting`
@@ -48,7 +49,7 @@ pnpm dev
 - `/work/butlerlee`
 - `/work/touchpoint`
 - `/api/visitors` — 익명 방문자 수 API
-- `/api/chat` — ai-twin 프록시 (랜딩 Ask docky 채팅)
+- `/api/chat` — ai-twin 프록시 (`/work`의 Ask docky 채팅)
 - `/api/ask` — 포트폴리오 콘텐츠만 근거로 답하는 질문 API. `{ question, history? }` → `{ answer, grounded, slugs }`. 방문자당 시간 20회, 사이트 하루 400회
 
 - `/dokyum-kim-portfolio.pdf` — 포트폴리오 PDF
