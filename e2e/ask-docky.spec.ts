@@ -30,7 +30,7 @@ async function ask(page: Page, text: string) {
 }
 
 test("the trigger scrolls to the chat, focuses it and hides while it is in view", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/work");
   const trigger = page.getByRole("button", { name: "docky에게 물어보기" });
   await expect(trigger).toBeVisible();
 
@@ -49,7 +49,7 @@ test("the first question expands the chat and streams the answer", async ({ page
     "x-twin-quota-limit": "8",
     "x-twin-quota-remaining": "7",
   });
-  await page.goto("/");
+  await page.goto("/work");
 
   await ask(page, "커피팅에서 CPO로 무엇을 했나요?");
 
@@ -79,7 +79,7 @@ test("the limit state closes the input and offers email", async ({ page }) => {
       body: '{"error":"이 세션의 대화 한도에 닿았어요."}',
     }),
   );
-  await page.goto("/");
+  await page.goto("/work");
 
   await ask(page, "아홉 번째 질문");
 
@@ -96,7 +96,7 @@ test("the limit state closes the input and offers email", async ({ page }) => {
 
 test("the chat survives a detour to a project page", async ({ page }) => {
   await mockAnswer(page, "짧은 답");
-  await page.goto("/");
+  await page.goto("/work");
   await ask(page, "질문");
   await expect(page.locator(".ask-docky-turn[data-role='assistant']")).toContainText("짧은 답");
 
@@ -111,7 +111,7 @@ test("the chat survives a detour to a project page", async ({ page }) => {
 
 test("the chat is motion-safe and fits 320px", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/");
+  await page.goto("/work");
   await expect(page.locator(".ask-docky-trigger-band")).toHaveCSS("animation-duration", "0s");
 
   await page.setViewportSize({ width: 320, height: 700 });
