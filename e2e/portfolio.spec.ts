@@ -55,7 +55,7 @@ test("landing CTA, project journey, and PDF are available", async ({ page, reque
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
 
-  await expect(page.getByRole("heading", { name: /세상을 이롭게 만들자/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /비용·매출을 숫자로 증명하는 0→1 PM/ })).toBeVisible();
   const footer = page.locator(".site-footer");
   await expect(footer.getByRole("link", { name: "CONTACT" })).toHaveAttribute(
     "href",

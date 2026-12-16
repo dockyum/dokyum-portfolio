@@ -25,7 +25,7 @@ export type IndependentEntry = {
 
 export const careerEntries = [
   {
-    period: "2025.05–2026.02",
+    period: "2025.05–2026.01",
     company: "서우노드",
     role: "PM",
     summary: "건설 현장 작업 기록 앱과 운영 체계를 함께 재설계했습니다.",

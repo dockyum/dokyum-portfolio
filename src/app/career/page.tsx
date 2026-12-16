@@ -18,7 +18,7 @@ export default function CareerPage() {
         <p className="career-hero-kicker">CAREER / PRODUCT / OPERATIONS</p>
         <h1>2018 — NOW</h1>
         <p className="career-hero-summary">
-          발명으로 세상을 이롭게 만들자는 마음으로 제품을 만들어 왔습니다.
+          운영 병목을 제품으로 바꾸고, 비용과 매출을 숫자로 증명해 왔습니다.
         </p>
       </header>
 

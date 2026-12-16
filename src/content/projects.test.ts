@@ -66,7 +66,7 @@ describe("projects", () => {
       expect.arrayContaining([
         expect.objectContaining({ slug: "touchpoint", period: "2026–NOW" }),
         expect.objectContaining({ slug: "butlerlee", period: "2022.03–2022.09" }),
-        expect.objectContaining({ slug: "snode", period: "2025.05–2026.02" }),
+        expect.objectContaining({ slug: "snode", period: "2025.05–2026.01" }),
         expect.objectContaining({ slug: "moum", period: "2022.10–2023.01" }),
       ]),
     );
