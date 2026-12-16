@@ -1,0 +1,12 @@
+Textures in this folder (all resized and re-encoded as JPEG; used by the island landing, src/island/engine.js)
+
+Poly Haven (https://polyhaven.com), licence CC0 1.0
+  grass.jpg, grass_n.jpg   leafy_grass (diffuse, normal)        https://polyhaven.com/a/leafy_grass
+  sand.jpg, sand_n.jpg     coast_sand_01 (diffuse, normal)      https://polyhaven.com/a/coast_sand_01
+  rock.jpg, rock_n.jpg     rock_face (diffuse, normal)          https://polyhaven.com/a/rock_face
+  forest.jpg               forrest_ground_01 (diffuse)          https://polyhaven.com/a/forrest_ground_01
+  asphalt.jpg              asphalt_02 (diffuse)                 https://polyhaven.com/a/asphalt_02
+  512 x 512 px each.
+
+three.js repository (https://github.com/mrdoob/three.js), licence MIT
+  water_n.jpg              examples/textures/waternormals.jpg at r170, 1024 x 1024 px
