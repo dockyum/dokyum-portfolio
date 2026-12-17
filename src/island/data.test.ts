@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { careerEntries } from "@/content/career";
 import { labProjects } from "@/content/lab";
 import { projects } from "@/content/projects";
 
@@ -13,12 +14,12 @@ const engine = readFileSync(join(process.cwd(), "src/island/engine.js"), "utf8")
 const publicFile = (path: string) => join(process.cwd(), "public", path);
 
 describe("island data", () => {
-  it("gives every site in the world a project or a lab entry", () => {
+  it("gives every site in the world a project, a lab entry or an earlier job", () => {
     const sites = /const SITES = \{([\s\S]*?)\n\};/.exec(engine)?.[1] ?? "";
     const siteSlugs = [...sites.matchAll(/^\s*'([a-z-]+)':/gm)].map((match) => match[1]);
-    const known = new Set([...data.projects, ...data.lab].map(({ slug }) => slug));
+    const known = new Set([...data.projects, ...data.lab, ...data.past].map(({ slug }) => slug));
 
-    expect(siteSlugs).toHaveLength(9);
+    expect(siteSlugs).toHaveLength(11);
     expect(siteSlugs.filter((slug) => !known.has(slug))).toEqual([]);
   });
 
@@ -36,6 +37,21 @@ describe("island data", () => {
         kind: project.kind,
       });
       expect(entry.facts).toEqual(project.story.facts);
+    }
+  });
+
+  it("tells the two earlier jobs in the career page's words, oldest first, with the title alone", () => {
+    const entryOf = (company: string) => careerEntries.find((entry) => entry.company === company)!;
+
+    expect(data.past.map(({ slug, name, company, role }) => ({ slug, name, company, role }))).toEqual([
+      { slug: "sigonggan", name: "시공간", company: "올스케이프", role: "Founder/CEO" },
+      { slug: "acloset", name: "Acloset", company: "룩코", role: "Frontend Developer" },
+    ]);
+    for (const site of data.past) {
+      const entry = entryOf(site.company);
+
+      expect(site).toMatchObject({ period: entry.period, summary: entry.summary });
+      expect(site.highlights).toEqual(entry.highlights);
     }
   });
 

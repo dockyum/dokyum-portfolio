@@ -1,3 +1,4 @@
+import { careerEntries } from "@/content/career";
 import type { CaseChapter, CaseFact, CaseMedia, CaseOutcome, CaseTakeaway } from "@/content/case-study";
 import { labProjects } from "@/content/lab";
 import { getProjectBySlug, projects, type Project, type ProjectKind } from "@/content/projects";
@@ -39,6 +40,19 @@ export type IslandLab = {
   link: string;
 };
 
+/** An earlier job without a project page: a small site near the harbour, told in the career page's own words. */
+export type IslandPast = {
+  slug: string;
+  /** What was built there. The label in the world and the panel heading. */
+  name: string;
+  company: string;
+  period: string;
+  /** The title alone, without the second hat the career page lists after a comma. */
+  role: string;
+  summary: string;
+  highlights: readonly string[];
+};
+
 /** A chapter without its interactive diagram: the sheet links to the project page for that. */
 export type IslandChapter = Omit<CaseChapter, "diagram">;
 
@@ -61,6 +75,8 @@ export type IslandStory = {
 export type IslandData = {
   projects: readonly IslandProject[];
   lab: readonly IslandLab[];
+  /** Oldest first. */
+  past: readonly IslandPast[];
   story: Record<string, IslandStory>;
 };
 
@@ -79,6 +95,27 @@ function screen(name: string, source: string): IslandScreen {
   }
 
   return { src: asset(`island/screens/${name}.webp`), width: entry.width, height: entry.height };
+}
+
+const pastSites = [
+  { slug: "sigonggan", name: "시공간", company: "올스케이프" },
+  { slug: "acloset", name: "Acloset", company: "룩코" },
+] as const;
+
+function past({ slug, name, company }: (typeof pastSites)[number]): IslandPast {
+  const entry = careerEntries.find((item) => item.company === company);
+
+  if (!entry) throw new Error(`No career entry for ${company}.`);
+
+  return {
+    slug,
+    name,
+    company,
+    period: entry.period,
+    role: entry.role.split(",")[0].trim(),
+    summary: entry.summary,
+    highlights: entry.highlights,
+  };
 }
 
 function chapter({ diagram: _diagram, ...rest }: CaseChapter): IslandChapter {
@@ -134,6 +171,7 @@ export function buildIslandData(): IslandData {
         link: entry.link,
       };
     }),
+    past: pastSites.map(past),
     story: Object.fromEntries(projects.map((project) => [project.slug, story(project)])),
   };
 }
