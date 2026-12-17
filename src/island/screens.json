@@ -1,0 +1,52 @@
+{
+  "snode": {
+    "source": "assets/projects/snode/card.jpg",
+    "width": 636,
+    "height": 768
+  },
+  "coffeeting": {
+    "source": "assets/projects/coffeeting/card.jpg",
+    "width": 422,
+    "height": 750
+  },
+  "matching-admin": {
+    "source": "assets/projects/matching-admin/card-anonymized.png",
+    "width": 768,
+    "height": 403
+  },
+  "moum": {
+    "source": "assets/projects/moum/card.png",
+    "width": 609,
+    "height": 768
+  },
+  "butlerlee": {
+    "source": "assets/projects/butlerlee/card.png",
+    "width": 768,
+    "height": 432
+  },
+  "touchpoint": {
+    "source": "assets/projects/touchpoint/card.jpg",
+    "width": 720,
+    "height": 720
+  },
+  "lab-touchpoint": {
+    "source": "assets/lab/touchpoint.jpg",
+    "width": 768,
+    "height": 480
+  },
+  "lab-hidden-local": {
+    "source": "assets/lab/hidden-local.jpg",
+    "width": 768,
+    "height": 480
+  },
+  "lab-drone-gesture-dss": {
+    "source": "assets/lab/drone-gesture-dss.jpg",
+    "width": 768,
+    "height": 480
+  },
+  "lab-regression-dss": {
+    "source": "assets/lab/regression-dss.jpg",
+    "width": 768,
+    "height": 480
+  }
+}

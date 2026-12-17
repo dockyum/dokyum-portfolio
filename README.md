@@ -40,6 +40,7 @@ pnpm dev
 ## Routes
 
 - `/` — 포트폴리오 홈. 프로젝트 현장이 놓인 3D 섬(three.js r170, `src/island/engine.js`)이며 질문 입력창은 `/api/ask`를 씁니다. `?view=<slug>`, `?hour=`, `?intro=`, `?q=high|low`, `?story=1&slide=n` 쿼리를 받습니다
+  - 섬의 현장 스크린과 패널 썸네일은 카드·랩 이미지를 줄인 `public/island/screens/*.webp`를 씁니다. 카드나 랩 이미지를 바꾸면 `node scripts/build-island-screens.mjs`로 다시 만듭니다
 - `/work` — 프로젝트 목록(카드 러너웨이)
 - `/career` — 경력 및 타임라인
 - `/work/snode`
