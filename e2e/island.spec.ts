@@ -41,6 +41,17 @@ test("the landing is the island, with its own bar in place of the site header an
   await expect(island(page)).toHaveAttribute("data-calls", /^\d+$/);
   await expect(island(page)).toHaveAttribute("data-tris", /^\d+$/);
   await expect(island(page)).toHaveAttribute("data-quality", "low");
+  await expect(island(page)).toHaveAttribute("data-first-frame-ms", /^\d+$/);
+  await expect(page.getByRole("progressbar", { name: "섬을 불러오는 중" })).toBeHidden();
+  // The first frame waits for no file; the textures, the site screens and the sign's font follow it.
+  await expect(island(page)).toHaveAttribute("data-assets", "done", { timeout: 30_000 });
+  expect(
+    await page.evaluate(() => {
+      const stats = (window as unknown as { __stats: { screens: number; screensWithImage: number } }).__stats;
+
+      return stats.screens > 0 && stats.screensWithImage === stats.screens;
+    }),
+  ).toBe(true);
   await expect(island(page)).not.toHaveAttribute("data-error");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(
     "운영 병목을 제품으로 바꿔 비용·매출을 숫자로 증명하는 0→1 PM",
@@ -72,7 +83,11 @@ test("a tab opens the project panel and 더보기 opens its story sheet", async 
   const panel = page.locator("#panel.open");
   await expect(panel.getByRole("heading", { level: 2, name: "Snode" })).toBeVisible();
   await expect(panel).toContainText("1,300만원");
-  await expect(panel.locator(".thumb img")).toHaveAttribute("src", "/assets/projects/snode/card.jpg");
+  // The panel shows the card's scaled-down copy, with its size known before the file arrives.
+  const thumb = panel.locator(".thumb img");
+  await expect(thumb).toHaveAttribute("src", "/island/screens/snode.webp");
+  await expect(thumb).toHaveAttribute("width", "636");
+  await expect(thumb).toHaveAttribute("height", "768");
 
   const more = panel.getByRole("button", { name: "더보기" });
   await more.click();
@@ -213,10 +228,59 @@ test("leaving the island and coming back starts it again without errors", async 
   expect(errors).toEqual([]);
 });
 
-test("leaving before the island is ready stops it for good", async ({ page }) => {
+const engineGlobals = () =>
+  ["__gfx", "__bench", "__stats", "__dbg"].filter((key) => key in window);
+
+test("leaving while the world is still being built stops it for good", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  // The first frame waits for the textures, so holding them keeps the island short of ready.
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  // Start on another page: going back to it later needs neither the network nor the dev server's compiler.
+  await page.goto("/career");
+  await expect(page.locator(".career-hero")).toBeVisible();
+  // The build runs in stages. A slowed CPU keeps it in them for seconds, so going back lands between two stages.
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+  await page.getByRole("link", { name: "Dokyum Kim 홈" }).click();
+  await expect(island(page)).toHaveAttribute("data-stage", /.+/, { timeout: 60_000 });
+  // Keep every mark the build writes on its root, on the page and after the root has left it: a build that was not
+  // stopped would go on writing its stages to the detached element.
+  await page.evaluate(() => {
+    const main = document.querySelector<HTMLElement>("main.island")!;
+    const marks: string[] = [];
+    const note = () => {
+      const mark = main.dataset.ready ? "ready" : main.dataset.stage;
+
+      if (mark && mark !== marks.at(-1)) marks.push(mark);
+    };
+
+    note();
+    new MutationObserver(note).observe(main, { attributes: true, attributeFilter: ["data-stage", "data-ready"] });
+    (window as unknown as { __marks: string[] }).__marks = marks;
+  });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/career$/);
+  await expect(island(page)).toHaveCount(0);
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+
+  const marks = () => page.evaluate(() => [...(window as unknown as { __marks: string[] }).__marks]);
+  const left = await marks();
+  expect(left.length).toBeGreaterThan(0);
+  expect(left).not.toContain("frame");
+  expect(left).not.toContain("ready");
+  // Give a build that had not stopped time to go on.
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+  expect(await marks()).toEqual(left);
+  expect(await page.evaluate(engineGlobals)).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("the first frame does not wait for the textures, and leaving while they load raises no error", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -227,9 +291,8 @@ test("leaving before the island is ready stops it for good", async ({ page }) =>
     await held;
     await route.continue();
   });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(`/?view=overview&${STILL}`);
-  await page.waitForFunction(() => "__gfx" in window, undefined, { timeout: 60_000 });
+  await openIsland(page);
+  await expect(island(page)).toHaveAttribute("data-assets", "loading");
   expect(textures.length).toBeGreaterThan(0);
 
   await page.locator(".island .bar").getByRole("link", { name: "CAREER" }).click();
@@ -238,11 +301,9 @@ test("leaving before the island is ready stops it for good", async ({ page }) =>
 
   release();
   await Promise.all(textures);
-  // Give the loaded images time to reach the engine's pending first frame.
+  // Give the loaded images time to reach the engine that is gone.
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1000)));
-  expect(
-    await page.evaluate(() => ["__gfx", "__bench", "__stats", "__dbg"].filter((key) => key in window)),
-  ).toEqual([]);
+  expect(await page.evaluate(engineGlobals)).toEqual([]);
   expect(errors).toEqual([]);
 });
 

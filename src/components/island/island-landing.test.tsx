@@ -8,10 +8,24 @@ import { IslandLanding } from "./island-landing";
 const engine = vi.hoisted(() => {
   const dispose = vi.fn();
 
-  return { dispose, mount: vi.fn(() => ({ dispose })) };
+  return { dispose, mount: vi.fn(() => ({ dispose, done: Promise.resolve() })) };
 });
 
 vi.mock("@/island/engine", () => ({ mount: engine.mount }));
+
+// Outside Next's bundler "next/dynamic" resolves to the Pages Router version, which swallows a failed import. The
+// App Router version is the one the site runs: it rejects while rendering. It keeps the first result of the import
+// for good, so the failing chunk gets its own module instance (`chunk.fail` is read when that instance first renders).
+const chunk = vi.hoisted(() => ({ fail: false }));
+
+vi.mock("next/dynamic", async () => {
+  const { default: dynamic } = await vi.importActual<typeof import("next/dynamic")>("next/dist/shared/lib/app-dynamic");
+
+  return {
+    default: (load: () => Promise<unknown>) =>
+      dynamic((() => (chunk.fail ? Promise.reject(new Error("Failed to load chunk")) : load())) as Parameters<typeof dynamic>[0]),
+  };
+});
 
 const visits = vi.hoisted(() => ({ getVisitorCount: vi.fn(() => Promise.resolve(1)) }));
 
@@ -118,5 +132,49 @@ describe("IslandLanding", () => {
 
     await waitFor(() => expect(container.querySelector(".fb")).not.toBeNull());
     expect(container.querySelector("canvas")).toBeNull();
+  });
+
+  it("falls back to the list when the world cannot be built after the engine started", async () => {
+    stubWebGL2(true);
+    engine.mount.mockImplementationOnce(() => ({
+      dispose: engine.dispose,
+      done: Promise.reject(new Error("shader patch missed")),
+    }));
+    const { container } = render(<IslandLanding data={data} headline={islandHeadline} />);
+
+    await waitFor(() => expect(container.querySelector(".fb")).not.toBeNull());
+    expect(container.querySelector("canvas")).toBeNull();
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
+  it("falls back to the list when the engine chunk cannot be downloaded", async () => {
+    stubWebGL2(true);
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.resetModules();
+    chunk.fail = true;
+    try {
+      const { IslandLanding: Landing } = await import("./island-landing");
+      const { container } = render(<Landing data={data} headline={islandHeadline} />);
+
+      await waitFor(() => expect(container.querySelector(".fb")).not.toBeNull());
+      expect(container.querySelector("canvas")).toBeNull();
+      expect(engine.mount).not.toHaveBeenCalled();
+    } finally {
+      chunk.fail = false;
+    }
+  });
+
+  it("shows a loading bar in the shell for the engine to move", async () => {
+    stubWebGL2(true);
+    render(<IslandLanding data={data} headline={islandHeadline} />);
+
+    await waitFor(() => expect(engine.mount).toHaveBeenCalled());
+    const bar = screen.getByRole("progressbar", { name: "섬을 불러오는 중" });
+    expect(bar).toHaveAttribute("id", "load");
+    expect(bar.querySelector(".load-bar b")).not.toBeNull();
+    expect(bar.querySelector(".load-step")).toHaveTextContent("3D 엔진을 받는 중");
+    expect(bar.querySelector(".load-files")).not.toBeNull();
+    // The shell being on the page and running is the bar's first real step.
+    expect(bar.style.getPropertyValue("--load")).toBe("0.15");
   });
 });
