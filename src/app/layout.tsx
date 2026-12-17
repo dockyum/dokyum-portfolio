@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-import "@fontsource-variable/geist-mono/wght.css";
-import "@fontsource/instrument-serif/400.css";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 
 import { SiteChrome } from "@/components/site-chrome";
