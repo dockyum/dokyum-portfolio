@@ -21,7 +21,7 @@ export function ProjectNavigation({ slug }: { slug: ProjectSlug }) {
           href={previous.route}
           aria-label={`이전 프로젝트 ${previous.name}`}
         >
-          <span className="work-navigation-label work-navigation-meta">
+          <span className="work-navigation-label">
             <span className="work-navigation-arrow" aria-hidden="true">←</span> 이전 프로젝트
           </span>
           <strong>{previous.name}</strong>
@@ -37,7 +37,7 @@ export function ProjectNavigation({ slug }: { slug: ProjectSlug }) {
           href={next.route}
           aria-label={`다음 프로젝트 ${next.name}`}
         >
-          <span className="work-navigation-label work-navigation-meta">
+          <span className="work-navigation-label">
             다음 프로젝트 <span className="work-navigation-arrow" aria-hidden="true">→</span>
           </span>
           <strong>{next.name}</strong>

@@ -52,7 +52,10 @@ export function CareerTimeline({
         aria-labelledby="career-independent-heading"
       >
         <div className="career-section-heading">
-          <p className="career-section-kicker">INDEPENDENT</p>
+          <p className="page-eyebrow career-section-kicker">
+            <b aria-hidden="true" />
+            INDEPENDENT
+          </p>
           <h2 id="career-independent-heading">개인 프로젝트</h2>
         </div>
         <div className="independent-entries">
@@ -81,7 +84,10 @@ export function CareerTimeline({
 
       <section className="career-education" aria-labelledby="career-education-heading">
         <div className="career-section-heading">
-          <p className="career-section-kicker">EDUCATION</p>
+          <p className="page-eyebrow career-section-kicker">
+            <b aria-hidden="true" />
+            EDUCATION
+          </p>
           <h2 id="career-education-heading">배운 것들</h2>
         </div>
         <div className="education-entries">
