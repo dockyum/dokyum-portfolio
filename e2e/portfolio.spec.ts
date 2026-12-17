@@ -14,41 +14,21 @@ const projectLinks = [...workLinks, ...independentLinks] as const;
 
 const routes = projectLinks.map(([, route]) => route);
 
-const entranceSelectors = [".landing-thesis", ".project-runway"];
+// Oldest first: the order the landing island walks through.
+const islandOrder = ["Butlerlee", "Moum", "Coffeeting", "Matching Admin", "Snode", "Touchpoint"];
 
-function primaryCards(page: Page) {
-  return page.locator('.project-card:not([aria-hidden="true"])');
+const pageRoutes = ["/work", ...routes, "/career", "/this-page-does-not-exist"];
+
+function cards(page: Page) {
+  return page.locator(".project-list .project-card");
 }
 
-function runwayOffset(page: Page) {
-  return page.locator(".project-runway-track").evaluate((element) => {
-    const match = /translate3d\((-?[\d.]+)px/.exec((element as HTMLElement).style.transform);
-    return match ? -Number(match[1]) : 0;
-  });
-}
-
-// A y position on the strip that is inside the viewport; the strip bottom can sit below the fold.
-async function runwayGrabPoint(page: Page) {
-  const runway = page.locator(".project-runway");
-  await runway.scrollIntoViewIfNeeded();
-  const box = (await runway.boundingBox())!;
-  return Math.min(box.y + box.height - 60, page.viewportSize()!.height - 24);
-}
-
-// Cards past the right edge are clipped by the strip, so drag them into view before clicking.
 async function openCard(page: Page, name: string) {
-  const card = page.getByRole("link", { name: `${name} 프로젝트 보기` });
-  const viewport = page.viewportSize()!;
-  const box = (await card.boundingBox())!;
-  const overflow = box.x + box.width + 24 - viewport.width;
-  if (overflow > 0) {
-    const y = await runwayGrabPoint(page);
-    await page.mouse.move(viewport.width - 100, y);
-    await page.mouse.down();
-    await page.mouse.move(viewport.width - 100 - overflow, y, { steps: 20 });
-    await page.mouse.up();
-  }
-  await card.click();
+  await page.getByRole("link", { name: `${name} 프로젝트 보기` }).click();
+}
+
+function currentSlide(page: Page) {
+  return page.locator(".work-deck-count b");
 }
 
 test("Work page CTA, project journey, and PDF are available", async ({ page, request }) => {
@@ -124,24 +104,45 @@ test("Career shows employment from 2018 before independent projects", async ({ p
   await expect(page.getByText("서울시립대학교")).toBeVisible();
 });
 
-test("desktop Work navigation opens on hover and reaches every work project", async ({ page }) => {
+test("the bar sits where the island's bar sits and reaches Work, Career and the island", async ({
+  page,
+}) => {
+  for (const route of ["/work", "/work/snode", "/career"]) {
+    await page.goto(route);
+    const bar = page.locator(".site-header");
+    const viewport = page.viewportSize()!;
+    const box = (await bar.boundingBox())!;
+    expect([box.x, box.y, box.height, viewport.width - box.x - box.width]).toEqual([12, 12, 52, 12]);
+    await expect(bar).toHaveCSS("position", "fixed");
+    await expect(bar).toHaveCSS("border-radius", "16px");
+    await expect(bar.getByRole("link", { name: "Dokyum Kim 홈" })).toHaveAttribute("href", "/");
+    await expect(bar.getByRole("link", { name: "WORK" })).toHaveAttribute("href", "/work");
+    await expect(bar.getByRole("link", { name: "CAREER" })).toHaveAttribute("href", "/career");
+    await expect(bar.getByRole("button")).toHaveCount(0);
+  }
+
+  await page.locator(".site-header").getByRole("link", { name: "WORK" }).click();
+  await expect(page).toHaveURL(/\/work$/);
   for (const [name, route] of workLinks) {
-    await page.goto("/work");
-    await page.getByRole("button", { name: "프로젝트 메뉴" }).hover();
-    const menu = page.locator("#work-menu");
-    await expect(menu).toBeVisible();
-    await expect(menu).not.toContainText("Touchpoint");
-    await menu.getByRole("link", { name: new RegExp(name) }).click();
-    await expect(page).toHaveURL(new RegExp(`${route}$`));
+    await expect(page.getByRole("link", { name: `${name} 프로젝트 보기` })).toHaveAttribute("href", route);
   }
 });
 
-test("Work closes again once the pointer leaves it", async ({ page }) => {
+test("the bar marks the section the visitor is in", async ({ page }) => {
+  const bar = page.locator(".site-header");
+
   await page.goto("/work");
-  await page.getByRole("button", { name: "프로젝트 메뉴" }).hover();
-  await expect(page.locator("#work-menu")).toBeVisible();
-  await page.mouse.move(400, 500);
-  await expect(page.locator("#work-menu")).toBeHidden();
+  await expect(bar.getByRole("link", { name: "WORK" })).toHaveAttribute("aria-current", "page");
+  await expect(bar.getByRole("link", { name: "CAREER" })).not.toHaveAttribute("aria-current");
+
+  await page.goto("/work/moum");
+  await expect(bar.getByRole("link", { name: "WORK" })).toHaveAttribute("aria-current", "true");
+
+  await page.goto("/career");
+  const career = bar.getByRole("link", { name: "CAREER" });
+  await expect(career).toHaveAttribute("aria-current", "page");
+  await expect(career).toHaveCSS("background-color", "rgb(246, 241, 231)");
+  await expect(career).toHaveCSS("color", "rgb(27, 28, 32)");
 });
 
 test("project logos keep their proportions and Korean titles wrap by word", async ({ page }) => {
@@ -192,75 +193,89 @@ test("visitor footer stays usable when Redis is unavailable", async ({ page }) =
   await expect(page.locator(".site-visitor")).toContainText("VISITORS —");
 });
 
-test("mobile layout keeps navigation and content inside the viewport", async ({ page }) => {
+test("every page keeps its content inside the viewport and the bar's links apart", async ({ page }) => {
   for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 400, height: 860 },
     { width: 320, height: 700 },
-    { width: 390, height: 844 },
   ]) {
     await page.setViewportSize(viewport);
-    await page.goto("/work");
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
-    ).toBe(false);
-    await expect(page.getByRole("button", { name: "메뉴 열기" })).toBeVisible();
-    await page.getByRole("button", { name: "메뉴 열기" }).click();
-    await expect(page.getByRole("link", { name: /Snode/ })).toBeVisible();
-    await expect(page.getByRole("link", { name: "CAREER" })).toBeVisible();
-    await page.getByRole("link", { name: "CAREER" }).click();
-    await expect(page).toHaveURL(/\/career$/);
+    for (const route of pageRoutes) {
+      await page.goto(route);
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `${route} at ${viewport.width}`).toBeLessThanOrEqual(0);
+
+      const boxes = await page.locator(".site-header a").evaluateAll((links) =>
+        links.map((link) => {
+          const { left, right } = link.getBoundingClientRect();
+          return { left, right };
+        }),
+      );
+      expect(boxes).toHaveLength(3);
+      expect(boxes[0].left).toBeGreaterThanOrEqual(0);
+      expect(boxes[2].right).toBeLessThanOrEqual(viewport.width);
+      for (let index = 1; index < boxes.length; index += 1) {
+        expect(boxes[index].left, `${route} at ${viewport.width}`).toBeGreaterThanOrEqual(
+          boxes[index - 1].right,
+        );
+      }
+    }
   }
+
+  await page.goto("/work");
+  await page.locator(".site-header").getByRole("link", { name: "CAREER" }).click();
+  await expect(page).toHaveURL(/\/career$/);
 });
 
-test("mobile cards show their captions without hovering", async ({ page }) => {
+test("mobile cards stack in one column with their text in view", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/work");
-  const caption = primaryCards(page).first().locator(".project-card-caption");
-  await expect(caption).toHaveCSS("opacity", "1");
-  await expect(caption).toContainText("Snode");
+  const first = cards(page).first();
+  await expect(first.getByRole("heading", { level: 2 })).toHaveText("Butlerlee");
+  await expect(first.locator(".project-card-line")).toBeVisible();
+  const boxes = await Promise.all((await cards(page).all()).map((card) => card.boundingBox()));
+  expect(new Set(boxes.map((box) => Math.round(box!.x))).size).toBe(1);
 });
 
-test("Work page uses the approved editorial type roles", async ({ page }) => {
+test("every page is set in Pretendard, labels and titles alike", async ({ page }) => {
   await page.goto("/work");
-  const labelFont = await page.locator(".landing-thesis > p").evaluate(
-    (element) => getComputedStyle(element).fontFamily,
-  );
-  const thesisFont = await page.locator(".landing-thesis h1").evaluate(
-    (element) => getComputedStyle(element).fontFamily,
-  );
-  expect(labelFont).toContain("Geist Mono");
-  expect(thesisFont).toContain("Pretendard");
+  for (const selector of [".page-eyebrow", ".work-index-head h1", ".site-wordmark", ".site-footer"]) {
+    const font = await page.locator(selector).first().evaluate(
+      (element) => getComputedStyle(element).fontFamily,
+    );
+    expect(font, selector).toContain("Pretendard");
+    expect(font, selector).not.toContain("Geist Mono");
+  }
+  await expect(page.locator("body")).toHaveCSS("background-color", "rgb(246, 241, 231)");
   await expect(page.locator(".landing-masthead")).toHaveCount(0);
 });
 
-test("Work page entrance is staged and reduced-motion safe", async ({ page }) => {
+test("Work page head rises in once and is reduced-motion safe", async ({ page }) => {
   await page.goto("/work");
-  const delays = await Promise.all(
-    entranceSelectors.map((selector) =>
-      page.locator(selector).evaluate((element) => getComputedStyle(element).animationDelay),
-    ),
-  );
-  expect(delays).toEqual(["0s", "0.2s"]);
+  const head = page.locator(".work-index-head");
+  await expect(head).toHaveCSS("animation-name", "page-rise");
+  await expect(head).toHaveCSS("animation-iteration-count", "1");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
-  for (const selector of entranceSelectors) {
-    await expect(page.locator(selector)).toHaveCSS("animation-duration", "0s");
-  }
+  await expect(head).toHaveCSS("animation-duration", "0s");
+  await expect(head).toHaveCSS("opacity", "1");
 });
 
-test("Work dropdown rows keep the editorial grid across the full menu width", async ({ page }) => {
+test("Work cards keep one grid: three even columns, each card with its hashtags", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/work");
-  await page.getByRole("button", { name: "프로젝트 메뉴" }).click();
-  const menu = page.locator("#work-menu");
-  const menuWidth = (await menu.boundingBox())!.width;
-  const rows = menu.locator(".site-project-link");
-  await expect(rows).toHaveCount(workLinks.length);
-  for (const row of await rows.all()) {
-    await expect(row).toHaveCSS("display", "grid");
-    await expect(row).toHaveCSS("text-transform", "none");
-    await expect(row.locator(".site-project-tags")).toContainText("#");
-    expect((await row.boundingBox())!.width).toBeGreaterThan(menuWidth - 4);
+  await expect(cards(page)).toHaveCount(projectLinks.length);
+  const boxes = await Promise.all((await cards(page).all()).map((card) => card.boundingBox()));
+  expect(new Set(boxes.map((box) => Math.round(box!.x))).size).toBe(3);
+  expect(new Set(boxes.map((box) => Math.round(box!.width))).size).toBe(1);
+  expect(new Set(boxes.slice(0, 3).map((box) => Math.round(box!.height))).size).toBe(1);
+  for (const card of await cards(page).all()) {
+    await expect(card.locator(".project-card-tags")).toContainText("#");
+    await expect(card).toHaveCSS("border-radius", "20px");
   }
 });
 
@@ -275,64 +290,126 @@ test("project detail pages carry the PDF chapters, images, and takeaways", async
   await expect(page.locator(".work-outcome")).toContainText("1,300만원");
 });
 
-test("runway cards vary in size on one baseline and the hovered card grows with a caption", async ({
-  page,
-}) => {
+test("Work cards show their text at rest and offer the island view", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/work");
-  const cards = primaryCards(page);
-  await expect(cards).toHaveCount(projectLinks.length);
-  const boxes = await Promise.all((await cards.all()).map((card) => card.boundingBox()));
-  expect(new Set(boxes.map((box) => Math.round(box!.height))).size).toBeGreaterThan(2);
-  expect(new Set(boxes.map((box) => Math.round(box!.width))).size).toBeGreaterThan(2);
-  const bottoms = boxes.map((box) => Math.round(box!.y + box!.height));
-  expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThanOrEqual(1);
-
-  const second = cards.nth(1);
-  const caption = second.locator(".project-card-caption");
-  await expect(caption).toHaveCSS("opacity", "0");
-  const restingWidth = boxes[1]!.width;
-  await second.hover();
-  await expect.poll(async () => (await second.boundingBox())!.width).toBeGreaterThan(restingWidth);
-  await expect(caption).toHaveCSS("opacity", "1");
-  await expect(caption).toContainText("Coffeeting");
+  const second = cards(page).nth(1);
+  await expect(second.getByRole("heading", { level: 2 })).toHaveText("Moum");
+  await expect(second.locator(".project-card-line")).toBeVisible();
+  await expect(second.locator(".project-card-meta")).toContainText("2022.10–2023.01");
+  await expect(second.locator(".project-card-image img")).toBeVisible();
+  await expect(second.getByRole("link", { name: "Moum 섬에서 보기" })).toHaveAttribute(
+    "href",
+    "/?view=moum",
+  );
 });
 
-test("the runway drifts left on its own and pauses while a card is hovered", async ({ page }) => {
+test("the Work list is in the island's order and does not move on its own", async ({ page }) => {
   await page.goto("/work");
-  await page.waitForTimeout(1500);
-  const before = await runwayOffset(page);
+  await expect(cards(page).getByRole("heading", { level: 2 })).toHaveText(islandOrder);
+
+  const position = () => cards(page).first().evaluate((card) => card.getBoundingClientRect().x);
+  await expect(page.locator(".work-index-head")).toHaveCSS("opacity", "1");
+  const before = await position();
   await page.waitForTimeout(800);
-  const after = await runwayOffset(page);
-  expect(after - before).toBeGreaterThan(5);
-
-  const box = (await primaryCards(page).nth(2).boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(2000);
-  const paused = await runwayOffset(page);
-  await page.waitForTimeout(500);
-  expect(await runwayOffset(page)).toBeCloseTo(paused, 3);
+  expect(await position()).toBe(before);
+  await expect(page.locator(".project-runway-track")).toHaveCount(0);
 });
 
-test("dragging the runway with the mouse moves the strip without opening a card", async ({
+test("the slide deck turns with its arrows, its dots and the arrow keys", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/work/matching-admin");
+  const deck = page.locator(".work-deck");
+  await deck.scrollIntoViewIfNeeded();
+  const previous = deck.getByRole("button", { name: "이전 장" });
+  const next = deck.getByRole("button", { name: "다음 장" });
+  await expect(currentSlide(page)).toHaveText("1");
+  await expect(previous).toBeDisabled();
+
+  await next.click();
+  await expect(currentSlide(page)).toHaveText("2");
+  await expect(deck.locator(".work-deck-slide.is-current")).toHaveAttribute("aria-label", /^2 \//);
+
+  const track = deck.getByRole("group", { name: "장표" });
+  await track.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(currentSlide(page)).toHaveText("3");
+  await page.keyboard.press("ArrowLeft");
+  await expect(currentSlide(page)).toHaveText("2");
+
+  const dots = deck.getByRole("navigation", { name: "장 고르기" }).getByRole("button");
+  await dots.last().click();
+  await expect(dots.last()).toHaveAttribute("aria-current", "true");
+  await expect(next).toBeDisabled();
+  await expect(page).toHaveURL(/\/work\/matching-admin$/);
+});
+
+test("the table of contents jumps to a section and marks the one being read", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/work/snode");
+  const toc = page.getByRole("navigation", { name: "목차" });
+  await expect(toc.getByRole("link").first()).toHaveAttribute("aria-current", "true");
+
+  await toc.getByRole("link", { name: "OUTCOME" }).click();
+  await expect(page).toHaveURL(/\/work\/snode#outcome$/);
+  await expect(page.locator("#outcome")).toBeInViewport();
+  await expect(toc.getByRole("link", { name: "OUTCOME" })).toHaveAttribute("aria-current", "true");
+  // The heading lands under the fixed bar, not behind it.
+  const top = await page.locator("#outcome h2").evaluate((heading) => heading.getBoundingClientRect().top);
+  expect(top).toBeGreaterThan(64);
+  await expect(toc).toBeInViewport();
+});
+
+test("a keyboard reaches the bar, the deck, the contents and the neighbouring project", async ({
   page,
 }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("/work");
-  const y = await runwayGrabPoint(page);
-  await page.mouse.move(600, y);
-  await page.mouse.down();
-  await page.mouse.move(300, y, { steps: 12 });
-  await page.mouse.up();
-  expect(await runwayOffset(page)).toBeGreaterThan(200);
-  await expect(page).toHaveURL(/\/work$/);
+  await page.goto("/work/coffeeting");
+  const visited: string[] = [];
+  const wanted = ["site-wordmark", "work-deck-arrow", "work-deck-track", "work-toc", "work-navigation-link"];
+  for (let presses = 0; presses < 80 && wanted.some((name) => !visited.includes(name)); presses += 1) {
+    await page.keyboard.press("Tab");
+    const focus = await page.evaluate((names) => {
+      const element = document.activeElement as HTMLElement;
+      const style = getComputedStyle(element);
+      return {
+        name: names.find((item) => element.closest(`.${item}`)) ?? "",
+        ring: style.outlineStyle !== "none" && Number.parseFloat(style.outlineWidth) >= 2,
+      };
+    }, wanted);
+    if (focus.name) {
+      expect(focus.ring, `${focus.name} shows its focus`).toBe(true);
+      visited.push(focus.name);
+    }
+  }
+  expect(wanted.filter((name) => !visited.includes(name))).toEqual([]);
+
+  await page.getByRole("link", { name: "이전 프로젝트 Snode" }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/work\/snode$/);
+});
+
+test("a project page shows its picture first and offers the island view", async ({ page }) => {
+  await page.goto("/work/matching-admin");
+  const hero = page.locator(".work-hero-media img");
+  await expect(hero).toBeInViewport();
+  await expect(hero).not.toHaveAttribute("loading", "lazy");
+  await expect(page.locator('link[rel="preload"][as="image"]')).not.toHaveCount(0);
+  for (const image of await page.locator(".work-story img, .work-deck img, .work-navigation img").all()) {
+    await expect(image).toHaveAttribute("loading", "lazy");
+  }
+  await expect(page.locator(".work-hero").getByRole("link", { name: "섬에서 보기" })).toHaveAttribute(
+    "href",
+    "/?view=matching-admin",
+  );
 });
 
 test("detail and career heroes share the entrance and respect reduced motion", async ({ page }) => {
   await page.goto("/work/touchpoint");
-  await expect(page.locator(".work-hero")).toHaveCSS("animation-name", "editorial-entrance");
+  await expect(page.locator(".work-hero")).toHaveCSS("animation-name", "page-rise");
   await page.goto("/career");
-  await expect(page.locator(".career-hero")).toHaveCSS("animation-name", "editorial-entrance");
+  await expect(page.locator(".career-hero")).toHaveCSS("animation-name", "page-rise");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.reload();
@@ -340,7 +417,7 @@ test("detail and career heroes share the entrance and respect reduced motion", a
   await page.goto("/work/touchpoint");
   await expect(page.locator(".work-hero")).toHaveCSS("animation-duration", "0s");
   await page.goto("/work");
-  await expect(page.locator(".landing-thesis-word").first()).toHaveCSS("animation-duration", "0s");
+  await expect(page.locator(".work-index-head")).toHaveCSS("animation-duration", "0s");
 });
 
 test("Touchpoint system diagram opens full screen, pans by drag, and closes with Escape", async ({
