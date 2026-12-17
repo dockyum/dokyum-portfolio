@@ -3,6 +3,9 @@
 // class names below are the ones that component renders.
 // The body keeps the prototype's flat, top-to-bottom order. mount() wraps it so that window listeners, timers, the frame
 // loop and every GPU resource are released by dispose(): the listener and timer functions are shadowed for that.
+// The body runs as stages: each `await stage(...)` hands the main thread back, moves the loading bar the shell renders
+// (#load) and stops for good once the island has been disposed. The first frame waits for no file: surface textures,
+// site screens and the sign's web font are fetched in the order they matter and fitted in as they arrive.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -16,7 +19,7 @@ import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 
 export function mount(root, data) {
-  let dead = false;
+  let dead = false, dirty = true;
   const AC = new AbortController(), undo = [];
   const teardown = () => { if (dead) return; dead = true; AC.abort(); for (const f of undo.splice(0).reverse()) { try { f(); } catch { /* keep releasing the rest */ } } };
   const addEventListener = (type, fn, opts) => window.addEventListener(type, fn, { ...(typeof opts === 'object' ? opts : { capture: !!opts }), signal: AC.signal });
@@ -26,7 +29,26 @@ export function mount(root, data) {
   const fail = m => { if (!root.dataset.error) root.dataset.error = String(m); };   // checks read data-error; the page title is not touched
   addEventListener('error', e => fail(e.message));
   addEventListener('unhandledrejection', e => fail(String(e.reason && e.reason.message || e.reason)));
-  try {
+  const invalidate = () => { dirty = true; };
+  const STOP = {};   // thrown at a stage boundary once the island is disposed
+  // A message task, not scheduler.yield(): Chrome runs a yield continuation ahead of image load events and of the frame that
+  // repaints the loading bar, so with it neither got a turn until the whole build was over (measured: bar and files frozen for 2.4 s).
+  const yieldMain = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+  const pause = async () => { await yieldMain(); if (dead) throw STOP; };
+  // stages in build order: [key, what the loading line says while it runs, share of the build (measured ms on a desktop)]
+  const STAGES = [['terrain', '지형을 올리는 중', 120], ['forest', '나무 자리를 잡는 중', 65], ['ground', '땅을 칠하는 중', 225], ['land', '길을 놓는 중', 50], ['sites', '현장을 짓는 중', 60], ['sea', '바다와 하늘을 펴는 중', 50], ['life', '배와 차, 사람을 놓는 중', 30], ['view', '화면을 맞추는 중', 30], ['shaders', '첫 장면을 그리는 중', 400]];
+  const STAGE_SUM = STAGES.reduce((s, x) => s + x[2], 0), LOAD0 = 0.4;   // the bar is at LOAD0 when the engine starts: the shell and the engine download filled the part before it
+  const loadEl = root.querySelector('#load'), loadStep = loadEl && loadEl.querySelector('.load-step'), loadFiles = loadEl && loadEl.querySelector('.load-files');
+  const ASSET = { total: 0, got: 0, done: false }, stageLog = [];
+  let stageAt = 0, stageT = performance.now();
+  const report = () => { if (!loadEl || dead) return; const done = STAGES.slice(0, stageAt).reduce((s, x) => s + x[2], 0), v = LOAD0 + (1 - LOAD0) * done / STAGE_SUM;
+    loadEl.style.setProperty('--load', v.toFixed(3)); loadEl.setAttribute('aria-valuenow', String(Math.round(v * 100)));
+    if (loadStep && STAGES[stageAt]) loadStep.textContent = STAGES[stageAt][1]; if (loadFiles && ASSET.total) loadFiles.textContent = `파일 ${ASSET.got}/${ASSET.total}`; };
+  // the end of the stage `key`: note how long it took, show the next one, give the main thread back
+  const stage = async key => { const t = performance.now(); stageLog.push([key, +(t - stageT).toFixed(1)]); stageAt = STAGES.findIndex(s => s[0] === key) + 1; root.dataset.stage = STAGES[stageAt] ? STAGES[stageAt][0] : 'frame'; report(); await pause(); stageT = performance.now(); };
+  undo.push(() => { for (const k of ['stage', 'assets', 'firstFrameMs']) delete root.dataset[k]; });
+  root.dataset.assets = 'loading'; root.dataset.stage = STAGES[0][0]; report();
+  const build = async () => {
 
 
 const QS = new URLSearchParams(location.search);
@@ -120,7 +142,7 @@ const POND = [62, 50];
   stamp(POND[0], POND[1], 30, (a, d) => { const i = a % NV, j = (a / NV) | 0, ang = Math.atan2(gx(j) - POND[1], gx(i) - POND[0]); const w = 10.5 + 2.2 * Math.sin(ang * 3 + 1) + 1.2 * Math.sin(ang * 5); if (d - w < Q[a]) Q[a] = d - w; });
 }
 const FLATS = [...siteList, QUAY];
-for (let j = 0; j < NV; j++) for (let i = 0; i < NV; i++) {
+for (let j = 0; j < NV; j++) { if (j && j % 64 === 0) await pause(); for (let i = 0; i < NV; i++) {
   const a = j * NV + i, x = gx(i), z = gx(j); let h = baseHeight(x, z), sd = 99;
   for (const s of FLATS) { const [lx, lz] = siteLocal(s, x, z); const d = Math.hypot(Math.max(Math.abs(lx) - s.w / 2, 0), Math.max(Math.abs(lz) - s.d / 2, 0)); if (d < sd) sd = d; h = lerp(h, s.h, sstep(s.blend || 18, 3, d)); }
   SD[a] = sd;
@@ -130,7 +152,7 @@ for (let j = 0; j < NV; j++) for (let i = 0; i < NV; i++) {
   H[a] = h;
   FF[a] = fbm(x * 0.0165 + 11, z * 0.0165 + 5, 3) + 0.13 * sstep(8, 17, h);
   N1[a] = fbm(x * 0.012 + 40, z * 0.012 + 3, 3); N3[a] = fbm(x * 0.024 + 50, z * 0.024 + 80, 2);
-}
+} }
 // breakwaters: a rubble mound just under the surface (the rocks themselves are built later)
 const BW1 = curve([[-239, 17], [-245, 40], [-242, 62], [-228, 79], [-205, 86]], false).getSpacedPoints(66);
 const BW2 = curve([[-133, 19], [-130, 38], [-135, 55], [-146, 66]], false).getSpacedPoints(32);
@@ -158,6 +180,7 @@ for (const r of roads) { const n = r.s.length;
 for (let a = 0; a < NV * NV; a++) { if (RD[a] < 10) { const w = sstep(10, 3.4, RD[a]) * sstep(0.5, 4.5, Q[a]) * (SD[a] <= 0 ? 0 : 1); H[a] = lerp(H[a], RY[a], w); } }
 for (let j = 0; j < NV; j++) for (let i = 0; i < NV; i++) { const a = j * NV + i, i0 = Math.max(0, i - 1), i1 = Math.min(SEG, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(SEG, j + 1);
   SL[a] = Math.hypot((H[j * NV + i1] - H[j * NV + i0]) / ((i1 - i0) * CELL), (H[j1 * NV + i] - H[j0 * NV + i]) / ((j1 - j0) * CELL)); }
+await stage('terrain');
 
 /* ---------------------------------------------------------------- renderer / scene */
 const canvas = root.querySelector('#gl');
@@ -238,11 +261,12 @@ function bodyDirs(h) {   // sun rises in the east-north-east (+x), passes the so
 
 /* ---------------------------------------------------------------- terrain mesh + baked ground */
 const trees = [];   // {x,z,r}
-function bakeGround(TS) {
+async function bakeGround(TS) {
   const data = new Uint8Array(TS * TS * 4), sc = SEG / (TS - 1);
   const FCOL = [[[150, 168, 84], [176, 150, 104], [196, 184, 110]], [[206, 184, 112], [170, 146, 100], [150, 168, 84]], [[120, 150, 74], [172, 148, 102], [200, 180, 108]]];
   const LIGHT = [178, 181, 100], MID = [133, 152, 80], DARK = [86, 108, 60], DRY = [198, 177, 110], EARTH = [170, 141, 100], ROCK = [134, 140, 108], SAND = [226, 206, 163], WET = [180, 160, 122], SEAB = [112, 158, 150], SHLD = [190, 164, 122];
   for (let py = 0; py < TS; py++) {
+    if (py && py % 256 === 0) await pause();
     const fz = py * sc, j0 = Math.min(SEG - 1, fz | 0), tz = fz - j0, r0 = j0 * NV;
     for (let px = 0; px < TS; px++) {
       const fx = px * sc, i0 = Math.min(SEG - 1, fx | 0), tx = fx - i0, a = r0 + i0, b = a + 1, c = a + NV, d = c + 1;
@@ -950,18 +974,34 @@ function buildDecor() {
 /* ---------------------------------------------------------------- assemble the world */
 const PROJECTS = data.projects, LAB = data.lab;
 const PBY = Object.fromEntries(PROJECTS.map(p => [p.slug, p])), LBY = Object.fromEntries(LAB.map(l => [l.slug, l]));
-for (const k of ORDER) { const s = SITES[k]; s.slug = k; s.p = PBY[k] || null; s.l = LBY[k] || null; s.accent = (s.p && s.p.accent) || '#e9e2d2'; s.name = (s.p || s.l).name; s.img = s.lab ? s.l.img : s.p.card; }
+for (const k of ORDER) { const s = SITES[k]; s.slug = k; s.p = PBY[k] || null; s.l = LBY[k] || null; s.accent = (s.p && s.p.accent) || '#e9e2d2'; s.name = (s.p || s.l).name; s.img = (s.lab ? s.l : s.p).screen.src; }
 
-const texLoads = [], loader = new THREE.TextureLoader(), TEX = {}, MAXAN = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-const loadTex = (path, tries = 0) => new Promise(ok => loader.load(path, ok, undefined, () => { if (tries < 2) setTimeout(() => loadTex(path, tries + 1).then(ok), 300 * (tries + 1)); else { fail('image ' + path); ok(null); } }));
-// tiling surface textures (CC0, see public/island/tex/CREDITS.txt); the returned texture fills in when the file arrives
-const tile = (file, srgb) => { const t = new THREE.Texture(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXAN; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  texLoads.push(loadTex('/island/tex/' + file).then(l => { if (l) { t.image = l.image; t.needsUpdate = true; } })); return t; };
-const TX = { grass: tile('grass.jpg', 1), grassN: tile('grass_n.jpg'), sand: tile('sand.jpg', 1), sandN: tile('sand_n.jpg'), rock: tile('rock.jpg', 1), rockN: tile('rock_n.jpg'), forest: tile('forest.jpg', 1), asphalt: tile('asphalt.jpg', 1), waterN: tile('water_n.jpg') };
+const MAXAN = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+// files: up to three at a time, in four groups by how much the picture needs them: 0 the ground's base textures, 1 the screens
+// nearest the opening view, 2 the other screens, 3 the normal maps. Group 3 starts once the first frame is out.
+const fileQ = [[], [], [], []]; let fileBusy = 0, fileGate = 2;
+const loadImage = (path, tries = 0) => new Promise(ok => { const im = new Image(); im.decoding = 'async';
+  im.onload = () => { void (im.decode ? im.decode().catch(() => 0) : Promise.resolve()).then(() => ok(im)); };   // decoded off the main thread, so the upload does not stall a frame
+  im.onerror = () => { if (tries < 2) setTimeout(() => loadImage(path, tries + 1).then(ok), 300 * (tries + 1)); else { fail('image ' + path); ok(null); } }; im.src = path; });
+const gotAsset = () => { ASSET.got++; if (ASSET.got >= ASSET.total) ASSET.done = true; report(); invalidate(); };
+const pumpFiles = () => { while (fileBusy < 3) { const q = fileQ.find((l, g) => g <= fileGate && l.length); if (!q) return; const [path, use] = q.shift(); fileBusy++;
+    void loadImage(path).then(im => { fileBusy--; if (dead) return; try { if (im) use(im); } finally { gotAsset(); pumpFiles(); } }); } };
+const wantFile = (group, path, use) => { fileQ[group].push([path, use]); pumpFiles(); };
+const texOf = (im, srgb) => { const t = new THREE.Texture(im); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true; return t; };
+// tiling surface textures (CC0, see public/island/tex/CREDITS.txt). Each uniform starts on one texel of the file's mean colour
+// (a flat normal for the normal maps), so the ground and the sea are close to their final colour before the file is in.
+const tile = (file, srgb, mean, group) => { const u = { value: new THREE.DataTexture(new Uint8Array([...hx(mean).map(v => Math.round(v * 255)), 255]), 1, 1, THREE.RGBAFormat) }; if (srgb) u.value.colorSpace = THREE.SRGBColorSpace; u.value.needsUpdate = true;
+  wantFile(group, '/island/tex/' + file, im => { const t = texOf(im, srgb), flat = u.value; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = MAXAN; renderer.initTexture(t); u.value = t; flat.dispose(); if (u.onFile) u.onFile(); }); return u; };
+const TX = { grass: tile('grass.jpg', 1, '#99855b', 0), sand: tile('sand.jpg', 1, '#83745d', 0), rock: tile('rock.jpg', 1, '#624632', 0), forest: tile('forest.jpg', 1, '#938860', 0), asphalt: tile('asphalt.jpg', 1, '#5d5c57', 0),
+  grassN: tile('grass_n.jpg', 0, '#8080ff', 3), sandN: tile('sand_n.jpg', 0, '#8080ff', 3), rockN: tile('rock_n.jpg', 0, '#8080ff', 3), waterN: tile('water_n.jpg', 0, '#8080ff', 3) };
+undo.push(() => { for (const k in TX) TX[k].value.dispose(); });
+ASSET.total = Object.keys(TX).length + new Set(siteList.map(s => s.img)).size + 1;   // the surface textures, one picture per site screen, the sign's web font
 const ENVM = [], noAO = [];   // drawn in the picture but left out of the ambient-occlusion depth pass (water, sky, leaf cards, glows, things that move)
 
 const veg = scatterExtra(scatter());
-const groundTex = bakeGround(2048), detailTex = detailTexture();
+await stage('forest');
+const groundTex = await bakeGround(2048), detailTex = detailTexture();
+await stage('ground');
 // what the ground is made of, per texel: r sand, g rock, b forest floor, a wet (shoreline and below)
 const splatTex = (() => { const TS = 512, d = new Uint8Array(TS * TS * 4);
   for (let py = 0; py < TS; py++) for (let px = 0; px < TS; px++) { const x = (px / (TS - 1) - 0.5) * EXT, z = (py / (TS - 1) - 0.5) * EXT, h = samp(H, x, z), sl = samp(SL, x, z), ff = samp(FF, x, z), n2 = vnoise(px * 0.17, py * 0.17), o = (py * TS + px) * 4;
@@ -974,7 +1014,7 @@ const splatTex = (() => { const TS = 512, d = new Uint8Array(TS * TS * 4);
   let k = 0; for (let j = 0; j < SEG; j++) for (let i = 0; i < SEG; i++) { const a = j * NV + i, b = a + NV, c = a + 1, d = b + 1; idx[k++] = a; idx[k++] = b; idx[k++] = c; idx[k++] = b; idx[k++] = d; idx[k++] = c; }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(new THREE.BufferAttribute(idx, 1)); g.computeVertexNormals();
   const m = hook(new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, metalness: 0 }), 'ground', sh => {
-    Object.assign(sh.uniforms, { tSplat: { value: splatTex }, tGrass: { value: TX.grass }, tGrassN: { value: TX.grassN }, tSand: { value: TX.sand }, tSandN: { value: TX.sandN }, tRock: { value: TX.rock }, tRockN: { value: TX.rockN }, tForest: { value: TX.forest } });
+    Object.assign(sh.uniforms, { tSplat: { value: splatTex }, tGrass: TX.grass, tGrassN: TX.grassN, tSand: TX.sand, tSandN: TX.sandN, tRock: TX.rock, tRockN: TX.rockN, tForest: TX.forest });
     sh.fragmentShader = must(must(must(must(sh.fragmentShader, '#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D tSplat; uniform sampler2D tGrass; uniform sampler2D tGrassN; uniform sampler2D tSand; uniform sampler2D tSandN; uniform sampler2D tRock; uniform sampler2D tRockN; uniform sampler2D tForest;'),
       '#include <map_fragment>', /* glsl */`#include <map_fragment>
   vec4 sp = texture2D(tSplat, vMapUv); float nearK = smoothstep(460.0, 90.0, length(vViewPosition));
@@ -1006,7 +1046,7 @@ const splatTex = (() => { const TS = 512, d = new Uint8Array(TS * TS * 4);
       pos.push(lx, y, lz, rx, y, rz); nor.push(0, 1, 0, 0, 1, 0); uv.push(0, ls[i] / len * rep, 1, ls[i] / len * rep); if (i < n - 1) { const q = i * 2; idx.push(q, q + 2, q + 1, q + 1, q + 2, q + 3); } }
     r.len = len;
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); return g; });
-  const mat = hook(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'road', sh => { sh.uniforms.tAsph = { value: TX.asphalt };
+  const mat = hook(new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'road', sh => { sh.uniforms.tAsph = TX.asphalt;
     sh.fragmentShader = must(must(sh.fragmentShader, '#include <map_pars_fragment>', '#include <map_pars_fragment>\nuniform sampler2D tAsph;'), '#include <map_fragment>', '#include <map_fragment>\n { vec3 as = texture2D(tAsph, vMapUv * vec2(0.5, 1.0)).rgb; diffuseColor.rgb *= 0.55 + 1.9 * as; }'); });
   const mesh = new THREE.Mesh(mergeGeometries(geos, false), mat); mesh.receiveShadow = true; scene.add(mesh); }
 // vegetation: leaf-card trees in four species, shrubs and grass tufts; low-poly stand-ins cast their shadows
@@ -1059,20 +1099,32 @@ const winMat = hook(new THREE.MeshStandardMaterial({ vertexColors: true, roughne
     '#include <color_fragment>', '#include <color_fragment>\n vec3 wTint = diffuseColor.rgb; diffuseColor.rgb = vec3(0.46, 0.55, 0.62);'),
     '#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += wTint * uWin.x * step(1.0 - uWin.y, vRM.x) * (0.5 + 1.0 * vRM.y);'); });
 ENVM.push(winMat);
-const hit = [], anchors = [], ELEMENTS = {}, glowAll = [], glassAll = [], winAll = [], screenMats = [];
+await stage('land');
+const hit = [], anchors = [], ELEMENTS = {}, glowAll = [], glassAll = [], winAll = [], screenMats = [], screenFades = [];
+// site screens: dark until the picture is in, then it comes up over 0.4 s (at once with reduced motion). The one white texel keeps
+// the material on its textured program from the first frame, so fitting the picture in compiles nothing.
+const SCREEN_OFF = new THREE.Color('#15171b'), SCREEN_FADE = 400; let screenLevel = 1;   // screenLevel: how bright a lit screen is at this hour (applyEnv)
+const paintScreen = mat => { if (mat.userData.img) mat.color.setScalar(screenLevel * mat.userData.on); else mat.color.copy(SCREEN_OFF); };
+const blankTex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); blankTex.colorSpace = THREE.SRGBColorSpace; blankTex.needsUpdate = true; undo.push(() => blankTex.dispose());
+// the opening view looks at the chosen site, or comes in over the harbour and passes the sites west to east
+const FOCUS = VIEW && SITES[VIEW] ? SITES[VIEW] : VIEW === 'lab' ? LABC : !VIEW || VIEW === 'harbor' || VIEW === 'jet' ? BILL : { x: ICX, z: 0 };
+const screenJobs = [];
 function addBuilt({ S, G, X, W }, shadow = true) { const g = S.merge(); if (g) { const m = new THREE.Mesh(g, solidMat); m.castShadow = shadow; m.receiveShadow = true; scene.add(m); } if (G.geos.length) glowAll.push(G.merge()); if (X.geos.length) glassAll.push(X.merge()); if (W && W.geos.length) winAll.push(W.merge()); }
 for (const k of ORDER) { const st = SITES[k], c = winOf(makeCtx(st)); BUILD[k](c); ELEMENTS[k] = c.S.n + c.G.n + c.X.n + c.W.n; addBuilt(c);
-  for (const s of c.screens) { const mat = new THREE.MeshBasicMaterial({ color: 0xffffff }); screenMats.push(mat); const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat); m.matrixAutoUpdate = false; m.matrix.copy(s.m); scene.add(m);
-    texLoads.push((TEX[st.img] ||= loadTex(st.img)).then(t => { if (!t) return; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; mat.map = t; mat.needsUpdate = true; })); }
+  for (const s of c.screens) { const mat = new THREE.MeshBasicMaterial({ color: SCREEN_OFF, map: blankTex }); screenMats.push(mat); const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), mat); m.matrixAutoUpdate = false; m.matrix.copy(s.m); scene.add(m);
+    let job = screenJobs.find(j => j.img === st.img); if (!job) screenJobs.push(job = { img: st.img, d: Math.hypot(st.x - FOCUS.x, st.z - FOCUS.z), mats: [] }); job.mats.push(mat); }
   const hb = new THREE.Mesh(new THREE.BoxGeometry(st.w + 3, st.top, st.d + 3)); hb.position.set(st.x, st.h + st.top / 2, st.z); hb.rotation.y = st.rot; hb.updateMatrixWorld(); hb.userData.slug = k; hit.push(hb);
   anchors.push({ slug: k, lab: !!st.lab, v: new THREE.Vector3(st.x, st.h + st.top * 0.62 + 4, st.z) }); }
 anchors.push({ slug: 'lab', group: true, v: new THREE.Vector3(LABC.x, LABC.h + 15, LABC.z) });
+screenJobs.sort((a, b) => a.d - b.d).forEach((job, n) => wantFile(n < 3 ? 1 : 2, job.img, im => { const t = texOf(im, 1); t.anisotropy = 8; renderer.initTexture(t);
+  for (const mat of job.mats) { mat.map = t; mat.userData.img = 1; mat.userData.on = REDUCED ? 1 : 0; paintScreen(mat); if (!REDUCED) screenFades.push({ mat, t0: performance.now() }); } }));
+await stage('sites');
 addBuilt(buildDecor());
 if (glowAll.length) { const m = new THREE.Mesh(mergeGeometries(glowAll, false), glowMat); scene.add(m); noAO.push(m); }
 if (winAll.length) scene.add(new THREE.Mesh(mergeGeometries(winAll, false), winMat));
 if (glassAll.length) { const m = new THREE.Mesh(mergeGeometries(glassAll, false), glassMat); m.renderOrder = 2; scene.add(m); noAO.push(m); }
 plant(broadTree(), SITE_TREES, ['#a3bd58', '#93b053', '#a8bb60', '#98b454'], [0.92, 1.08], PROXY.broad(), 0);
-// sign atlas: campus sign + village sign as raised letters, drawn once the web font is in
+// sign atlas: campus sign + village sign as raised letters; drawn with the system font first and again once the web font is in
 const SIGN_TXT = { name: 'DOKYUM KIM', l1: '운영 병목을 제품으로 바꿔', l2: '비용·매출을 숫자로 증명하는 0→1 PM', co: '커피팅주식회사', lab: '개인 프로젝트' };
 const FONT = '"Pretendard Variable", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif';
 const signCv = document.createElement('canvas'); signCv.width = 2048; signCv.height = 512;
@@ -1109,8 +1161,10 @@ const billMat = hook(new THREE.MeshStandardMaterial({ map: billTex, emissiveMap:
     totalEmissiveRadiance *= mix(1.0, 0.3 + 0.6 * lk, uBillN); }`); });
 const billFace = new THREE.Mesh(new THREE.PlaneGeometry(BILL.w - 0.5, BILL.h - 0.3), billMat); billFace.matrixAutoUpdate = false; billFace.matrix.copy(BILLM); billFace.receiveShadow = true; scene.add(billFace);
 const SIGN_FONT = Object.values(SIGN_TXT).join('');
-const signReady = Promise.race([document.fonts && document.fonts.load ? Promise.all([document.fonts.load('900 64px "Pretendard Variable"', SIGN_FONT), document.fonts.load('700 64px "Pretendard Variable"', SIGN_FONT)]).catch(() => 0) : Promise.resolve(), new Promise(r => setTimeout(r, 6000))]).then(drawSign);
-if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { drawSign(); invalidate(); });
+drawSign();
+// the sign's web font counts as one file; with unicode-range subsets only the files holding these letters are fetched
+void Promise.race([document.fonts && document.fonts.load ? Promise.all([document.fonts.load('900 64px "Pretendard Variable"', SIGN_FONT), document.fonts.load('700 64px "Pretendard Variable"', SIGN_FONT)]).catch(() => 0) : Promise.resolve(), new Promise(r => setTimeout(r, 6000))]).then(() => { if (dead) return; drawSign(); gotAsset(); });
+if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { if (dead) return; drawSign(); invalidate(); });
 // far islands
 { const geos = []; [[-1700, -2300, 620, 120], [900, -2900, 900, 170], [2600, -1300, 560, 95], [-2900, -300, 700, 130], [-2100, 1900, 520, 80], [2300, 2100, 640, 110], [-600, -3600, 800, 140]].forEach(([x, z, sz, ht], n) => { const g = new THREE.PlaneGeometry(sz * 2, sz * 2, 26, 26); g.rotateX(-Math.PI / 2); const p = g.attributes.position, col = new Float32Array(p.count * 3), c = new THREE.Color();
     for (let i = 0; i < p.count; i++) { const px = p.getX(i), pz = p.getZ(i), r = Math.hypot(px / sz, pz / (sz * 0.7)), y = ht * Math.exp(-r * r * 3.2) * (0.45 + 1.1 * fbm(px * 0.004 + n * 9, pz * 0.004 + n * 3, 3)) - 6; p.setY(i, y); c.set(y > ht * 0.4 ? '#73804f' : y > 3 ? '#66783f' : '#c9b78d'); col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; }
@@ -1120,13 +1174,13 @@ if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() =>
 // depth-tinted body with the bed showing through the shallows, sun glitter, shoreline foam
 const hTex = (() => { const d = new Uint16Array(NV * NV); for (let i = 0; i < NV * NV; i++) d[i] = THREE.DataUtils.toHalfFloat(H[i]); const t = new THREE.DataTexture(d, NV, NV, THREE.RedFormat, THREE.HalfFloatType); t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; return t; })();
 const seaMat = new THREE.ShaderMaterial({ transparent: true, fog: true, depthWrite: false,
-  uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...HZ, hmap: { value: hTex }, tN: { value: TX.waterN }, time: { value: 0 }, uSea: { value: new THREE.Vector3(1, 1, 1) }, uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uLand: { value: new THREE.Vector3(0.04, 0.06, 0.03) }, uFoam: { value: 1 } },
+  uniforms: { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...HZ, hmap: { value: hTex }, tN: TX.waterN, uRip: { value: 0 }, time: { value: 0 }, uSea: { value: new THREE.Vector3(1, 1, 1) }, uSunCol: { value: new THREE.Vector3(1, 1, 1) }, uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uLand: { value: new THREE.Vector3(0.04, 0.06, 0.03) }, uFoam: { value: 1 } },
   vertexShader: /* glsl */`varying vec3 vW;
 #include <fog_pars_vertex>
 void main(){ vec4 wp = modelMatrix*vec4(position,1.0); vW = wp.xyz; vec4 mvPosition = viewMatrix*wp; gl_Position = projectionMatrix*mvPosition;
 #include <fog_vertex>
 }`,
-  fragmentShader: /* glsl */`uniform sampler2D hmap; uniform sampler2D tN; uniform float time; uniform vec3 uSea; uniform vec3 uSunCol; uniform vec3 uSunDir; uniform vec3 uLand; uniform float uFoam; varying vec3 vW;
+  fragmentShader: /* glsl */`uniform sampler2D hmap; uniform sampler2D tN; uniform float uRip; uniform float time; uniform vec3 uSea; uniform vec3 uSunCol; uniform vec3 uSunDir; uniform vec3 uLand; uniform float uFoam; varying vec3 vW;
 #include <common>
 #include <fog_pars_fragment>
 float hsh(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); }
@@ -1139,7 +1193,7 @@ void main(){
   vec2 p = vW.xz; float t = time;
   vec2 g = (texture2D(tN, p*0.0105 + t*vec2(0.0040, 0.0027)).xy - 0.5)*1.25 + (texture2D(tN, p*0.031 + t*vec2(-0.0085, 0.0060)).xy - 0.5)
          + (texture2D(tN, p*0.097 + t*vec2(0.013, -0.016)).xy - 0.5)*0.8 + (texture2D(tN, p*0.29 + t*vec2(-0.030, 0.022)).xy - 0.5)*0.5;
-  float chop = 0.5 * (0.45 + 0.55*smoothstep(0.3, 5.0, depth)) * (0.55 + 0.45*smoothstep(20.0, 140.0, dist));
+  float chop = uRip * 0.5 * (0.45 + 0.55*smoothstep(0.3, 5.0, depth)) * (0.55 + 0.45*smoothstep(20.0, 140.0, dist));
   vec3 n = normalize(vec3(g.x*chop, 1.0, g.y*chop));
   float F = 0.02 + 0.98*pow(1.0 - max(dot(n,V),0.0), 5.0);
   vec3 R = reflect(-V, n); R.y = abs(R.y) + 0.02; R = normalize(R);
@@ -1163,6 +1217,8 @@ void main(){
 #include <colorspace_fragment>
 }` });
 { const g = new THREE.PlaneGeometry(22000, 22000, 1, 1); g.rotateX(-Math.PI / 2); const m = new THREE.Mesh(g, seaMat); m.renderOrder = 1; m.frustumCulled = false; scene.add(m); noAO.push(m); }
+let ripT0 = 0; const RIP_FADE = 600;   // the sea is a flat mirror until water_n.jpg is in, then the ripples rise over 0.6 s
+TX.waterN.onFile = () => { if (REDUCED) seaMat.uniforms.uRip.value = 1; else ripT0 = performance.now(); };
 // sky: the Preetham model from three's Sky.js driven by the sun, with clouds, the keyed twilight and night gradient, stars and the moon added;
 // the same shader is captured into a small cube for the haze colour, the water reflection and (prefiltered) the environment light
 const SKY_PARS = /* glsl */`
@@ -1197,6 +1253,7 @@ const skyCap = (() => { const sc = new THREE.Scene(), m = new THREE.Mesh(sky.geo
   return () => { skyU.uDisc.value = 0; skyU.uCap.value = 1; cam.update(renderer, sc); skyU.uDisc.value = 1; skyU.uCap.value = 0; const e = pm.fromCubemap(rt.texture); scene.environment = e.texture; for (const m of ENVM) m.envMap = e.texture; if (env) env.dispose(); env = e; }; })();
 scene.environmentIntensity = 0.55;
 
+await stage('sea');
 /* ---------------------------------------------------------------- night extras: lamp pools, lighthouse beam */
 const poolMesh = (() => { const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d'), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.35, 'rgba(255,255,255,0.5)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
   const g = new THREE.PlaneGeometry(2, 2); g.rotateX(-Math.PI / 2);
@@ -1459,6 +1516,7 @@ function updateLife(t, planeT) {
   if (beam.visible) beam.rotation.y = t * 0.55;
 }
 
+await stage('life');
 /* ---------------------------------------------------------------- camera, flights */
 const controls = new OrbitControls(camera, canvas);
 undo.push(() => controls.dispose());
@@ -1467,7 +1525,7 @@ controls.minPolarAngle = 0.18; controls.maxPolarAngle = 1.5; controls.minDistanc
 const state = { t: new THREE.Vector3(), r: 400, th: 0, ph: 0.8, ox: 0, oy: 0 };
 let current = null, tween = null, mode = null, userMoved = false, intro = null, introStatic = false, planeSkip = 0, tStart = null, skipClickUntil = 0;
 const JETVIEW = VIEW === 'jet';
-let dirty = true, lastKey = '', frames = 0, ready = false; const TM = { ready: 0, introEnd: 0, introClock: 0, lastFly: 0 }; /* timings read by the checks */ const invalidate = () => { dirty = true; };
+let lastKey = '', frames = 0, ready = false; const TM = { ready: 0, introEnd: 0, introClock: 0, lastFly: 0, assets: 0, stages: stageLog }; /* timings read by the checks */
 const portrait = () => innerWidth / innerHeight < 0.9;
 const HF = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
 const PANEL_W = 408;
@@ -1527,7 +1585,7 @@ function applyEnv(h) { hourNow = h; const e = ENV = envAt(h), b = bodyDirs(h), d
   wu.uSunCol.value.set(sun.color.r, sun.color.g, sun.color.b).multiplyScalar(sk * lerp(3.2, 0.22, nt)); wu.uLand.value.set(0.05, 0.065, 0.04).multiplyScalar(lerp(1, 0.08, nt));
   glowMat.color.setRGB(e.win[0], e.win[1], e.win[2]); signMat.emissiveIntensity = lerp(0.34, 1.3, nt);
   WIN.value.set(2.4 * sstep(0.12, 0.7, nt), 0.62); BILLN.value = sstep(0.1, 0.6, nt); billMat.emissiveIntensity = lerp(0.45, 1.0, BILLN.value);
-  for (const m of screenMats) m.color.setScalar(lerp(1.0, 0.85, nt));
+  screenLevel = lerp(1.0, 0.85, nt); for (const m of screenMats) paintScreen(m);
   foamMat.color.setScalar(lerp(1, 0.3, nt)); wakeMat.color.setScalar(lerp(1, 0.3, nt)); trail.material.color.setScalar(lerp(1, 0.22, nt));
   poolMesh.visible = nt > 0.03; poolMesh.material.opacity = 0.55 * nt; beam.visible = nt > 0.3; beam.material.opacity = 0.4 * nt;
   carLightMat.color.setScalar(lerp(0.6, 3.4, sstep(0.05, 0.5, nt))); carBeamI.visible = nt > 0.25; carBeamI.material.opacity = 0.42 * nt;
@@ -1555,18 +1613,17 @@ function renderPanel(key) { const s = SITES[key], p = s.p, l = s.l;
   <h2>${esc(p.name)}${p.kind === 'independent' ? '<span class="badge">개인 프로젝트</span>' : ''}</h2>
   <p class="meta"><span>${esc(p.role)}</span><span>${esc(p.period)}</span></p>
   <p class="over">${esc(p.overview)}</p>
-  <div class="thumb"><img src="${esc(p.card)}" alt="${esc(p.name)}"></div>
+  <div class="thumb${p.screen.height > p.screen.width * 1.15 ? ' tall' : ''}"><img src="${esc(p.screen.src)}" width="${p.screen.width}" height="${p.screen.height}" alt="${esc(p.name)}"></div>
   <dl class="facts">${facts}</dl>
   ${typeof STORY !== 'undefined' && STORY[key] ? '<button class="more" type="button" aria-haspopup="dialog">더보기</button>' : ''}`; }
   else h += `<div class="cat"><b></b>개인 프로젝트</div>
   <h2>${esc(l.name)}</h2>
   <p class="meta"><span>${esc(l.year)}</span></p>
   <p class="over">${esc(l.tagline)}</p>
-  <div class="thumb shot"><img src="${esc(l.img)}" alt="${esc(l.name)} 화면"></div>`;
+  <div class="thumb shot"><img src="${esc(l.screen.src)}" width="${l.screen.width}" height="${l.screen.height}" alt="${esc(l.name)} 화면"></div>`;
   if (l) { h += `<ul class="stack" aria-label="사용 기술">${l.stack.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`;
     if (/^https?:\/\//.test(l.link)) h += `<a class="link" href="${esc(l.link)}" target="_blank" rel="noopener">${esc(l.link.replace(/^https?:\/\//, ''))}${EXT_ICON}</a>`; }
   panel.innerHTML = h; panel.querySelector('.close').addEventListener('click', () => select(null)); { const mb = panel.querySelector('.more'); if (mb) mb.addEventListener('click', () => openStory(key, mb)); } panel.scrollTop = 0;
-  const im = panel.querySelector('.thumb img'); if (p) { const fit = () => { im.parentNode.classList.toggle('tall', im.naturalHeight > im.naturalWidth * 1.15); fitPanel(); }; if (im.complete && im.naturalWidth) fit(); else im.addEventListener('load', fit); }
   fitPanel(); }
 function fitPanel() { panel.classList.remove('dense'); if (innerWidth > 700 && panel.scrollHeight > panel.clientHeight + 1) panel.classList.add('dense'); root.style.setProperty('--sheet', panel.offsetHeight + 'px'); }
 const navIndex = () => current ? ORDER.indexOf(current) : mode === 'lab' ? ORDER.findIndex(k => SITES[k].lab) - 0.5 : -1;
@@ -1693,6 +1750,8 @@ function frame(now) { if (dead) return; requestAnimationFrame(frame);
   if (bench) { if (bench.last) bench.dt.push(now - bench.last); bench.last = now; tween = null; applyState({ ...state, t: state.t.clone(), th: bench.th0 + bench.dt.length * 0.006 }); dirty = true; }
   if (!intro && !introStatic && !JETVIEW) { if (stepTween(now)) dirty = true; else if (controls.update()) dirty = true; }
   if (autoQ && !bench) { autoQ.n++; const el = performance.now() - autoQ.t0; if (el >= 3000) { const avg = el / autoQ.n; TM.autoAvg = +avg.toFixed(1); autoQ = null; if (avg > 25) setQuality('low'); } }
+  if (screenFades.length) { const nowF = performance.now(); for (let i = screenFades.length - 1; i >= 0; i--) { const f = screenFades[i], k = clamp((nowF - f.t0) / SCREEN_FADE, 0, 1); f.mat.userData.on = k * k * (3 - 2 * k); paintScreen(f.mat); if (k >= 1) screenFades.splice(i, 1); } dirty = true; }
+  if (ripT0) { const k = clamp((performance.now() - ripT0) / RIP_FADE, 0, 1); seaMat.uniforms.uRip.value = k * k * (3 - 2 * k); if (k >= 1) ripT0 = 0; dirty = true; }
   if (!dirty) return; dirty = false;
   updateLife(tL, tP);
   if (JETVIEW) { PLANE.at(PLANE.dist(tP) + 6, _jb); const p = plane.position, f = _jb.sub(p).normalize(), u = _jc.set(0, 1, 0).applyQuaternion(plane.quaternion);   // look down on the planform from ahead, whatever the bank
@@ -1709,9 +1768,10 @@ function frame(now) { if (dead) return; requestAnimationFrame(frame);
   if (bench) { renderer.getContext().finish(); bench.cpu.push(performance.now() - r0); if (bench.dt.length >= bench.n) { const md = a => { const q = a.slice().sort((x, y) => x - y); return +q[q.length >> 1].toFixed(2); }, q90 = a => { const q = a.slice().sort((x, y) => x - y); return +q[Math.floor(q.length * 0.9)].toFixed(2); };
       const r = renderer.info.render, out = { frames: bench.dt.length, median: md(bench.dt), p90: q90(bench.dt), mean: +(bench.dt.reduce((a, b) => a + b, 0) / bench.dt.length).toFixed(2), renderMedian: md(bench.cpu), renderP90: q90(bench.cpu), calls: r.calls, tris: r.triangles, quality, dpr: renderer.getPixelRatio(), size: [innerWidth, innerHeight] }; const done = bench.res; bench = null; done(out); } }
   updateLabels(); frames++;
+  if (ASSET.done && !TM.assets && !screenFades.length && !ripT0) { TM.assets = performance.now(); root.dataset.assets = 'done'; }   // every file is in the picture that was just drawn
   if (!ready) { ready = true; TM.ready = performance.now(); const i = renderer.info.render, cg = SITES.coffeeting, ma = SITES['matching-admin'], labA = Math.max(...ORDER.filter(k => SITES[k].lab).map(k => SITES[k].w * SITES[k].d)), carA = Math.min(...ORDER.filter(k => !SITES[k].lab).map(k => SITES[k].w * SITES[k].d));
     window.__stats = { calls: i.calls, tris: i.triangles, trees: TREES, bushes: veg.bu.length, seg: SEG, elements: ELEMENTS, textures: renderer.info.memory.textures, hour: hourNow,
-      order: ORDER.map(k => [k, +SITES[k].x.toFixed(1)]), campusGap: +(Math.hypot(ma.x - cg.x, ma.z - cg.z) - (cg.w + ma.w) / 2).toFixed(2), labAreaRatio: +(labA / carA).toFixed(3), boats: BOATS.length, pods: PODS.length, dolphins: DOLS.length, schools: SCHOOLS.length, fish: SCHOOLS.length * FISH_N, gulls: GULLS.length, lamps: POOLS.length / 3, screens: screenMats.length, screensWithImage: screenMats.filter(m => m.map).length, roads: roads.length, spineFromTo: [spine.s[0], spine.s[spine.s.length - 1]].map(p => [+p.x.toFixed(1), +p.z.toFixed(1)]), spineMonotonicX: spine.s.every((p, i) => !i || p.x > spine.s[i - 1].x), gateToRoad: ORDER.map(k => { const st = SITES[k], g = siteWorld(st, st.gate[0], st.gate[1]); let d = 1e9; for (const r of roads) for (const p of r.s) d = Math.min(d, Math.hypot(p.x - g[0], p.z - g[1])); return +d.toFixed(1); }), cars: NCAR, carKinds: TRAFFIC.cnt, walkers: NWALK, standing: STAND.length, people: NPEOPLE, palms: veg.pm.length, tufts: veg.tf.length, billboard: { w: BILL.w, h: BILL.h, x: BILL.x, z: BILL.z }, introT: INTRO_T, lap: +PLANE.lap.toFixed(1), quality };
+      order: ORDER.map(k => [k, +SITES[k].x.toFixed(1)]), campusGap: +(Math.hypot(ma.x - cg.x, ma.z - cg.z) - (cg.w + ma.w) / 2).toFixed(2), labAreaRatio: +(labA / carA).toFixed(3), boats: BOATS.length, pods: PODS.length, dolphins: DOLS.length, schools: SCHOOLS.length, fish: SCHOOLS.length * FISH_N, gulls: GULLS.length, lamps: POOLS.length / 3, screens: screenMats.length, get screensWithImage() { return screenMats.filter(m => m.userData.img).length; }, roads: roads.length, spineFromTo: [spine.s[0], spine.s[spine.s.length - 1]].map(p => [+p.x.toFixed(1), +p.z.toFixed(1)]), spineMonotonicX: spine.s.every((p, i) => !i || p.x > spine.s[i - 1].x), gateToRoad: ORDER.map(k => { const st = SITES[k], g = siteWorld(st, st.gate[0], st.gate[1]); let d = 1e9; for (const r of roads) for (const p of r.s) d = Math.min(d, Math.hypot(p.x - g[0], p.z - g[1])); return +d.toFixed(1); }), cars: NCAR, carKinds: TRAFFIC.cnt, walkers: NWALK, standing: STAND.length, people: NPEOPLE, palms: veg.pm.length, tufts: veg.tf.length, billboard: { w: BILL.w, h: BILL.h, x: BILL.x, z: BILL.z }, introT: INTRO_T, lap: +PLANE.lap.toFixed(1), quality };
     window.__dbg = () => { const r = renderer.info.render; return { quality, post: !!post, intro: !!intro, flying: !!tween, current, mode, hour: hourNow, live: liveClock, night: +ENV.night.toFixed(2), sunI: +sun.intensity.toFixed(2), beam: beam.visible, pools: poolMesh.visible, signGlow: +signMat.emissiveIntensity.toFixed(2), calls: r.calls, tris: r.triangles, frames, tm: { ...TM, start: tStart, now: performance.now() },
       plane: plane.position.toArray().map(v => +v.toFixed(1)), win: +WIN.value.x.toFixed(2), billGlow: +billMat.emissiveIntensity.toFixed(2), carLights: +carLightMat.color.r.toFixed(2),
       cars: TRAFFIC.cars.map(c => [+c.p.x.toFixed(2), +c.p.z.toFixed(2), c.p.lane, +c.p.d.toFixed(2), c.len, c.k]), carLoop: +TRAFFIC.P.toFixed(1),
@@ -1722,11 +1782,13 @@ function frame(now) { if (dead) return; requestAnimationFrame(frame);
       life: (() => { const m = new THREE.Matrix4(), at = (I, i) => { I.getMatrixAt(i, m); return [+m.elements[12].toFixed(1), +m.elements[13].toFixed(2), +m.elements[14].toFixed(1)]; }; return { boats: BOATS.map(b => at(b.k === 'sail' ? sailI : motorI, b.i)), dolphinY: DOLS.map((d, i) => at(dolI, i)[1]), splashes: DOLS.reduce((n, d, i) => n + (at(splashI, i * 2)[1] > -1 ? 1 : 0) + (at(splashI, i * 2 + 1)[1] > -1 ? 1 : 0), 0), fish: SCHOOLS.map((sc, i) => at(fishI, i * FISH_N)), gull0: at(gullI, 0), beamRot: +beam.rotation.y.toFixed(2) }; })() }; };
     Object.defineProperty(window.__dbg, 'quality', { get: () => quality });
     if (!STATIC && !REDUCED && !QFORCED && quality === 'high') autoQ = { t0: performance.now(), n: 0 };
-    Object.assign(root.dataset, { ready: '1', calls: String(i.calls), tris: String(i.triangles), quality }); } }   // the page title stays the site's; checks read these
-addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); if (post) post.size(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (current) fitPanel(); if (tween || intro || JETVIEW) return;
+    Object.assign(root.dataset, { ready: '1', firstFrameMs: String(Math.round(TM.ready)), calls: String(i.calls), tris: String(i.triangles), quality });
+    fileGate = 3; pumpFiles(); } }   // the page title stays the site's; checks read these
+const onResize = () => { renderer.setSize(innerWidth, innerHeight, false); if (post) post.size(); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); if (current) fitPanel(); if (tween || intro || JETVIEW) return;
   if (introStatic) { introPose(INTROQ); invalidate(); return; }
   const home = homeState();
-  if (userMoved) { readState(); applyState({ ...state, t: state.t.clone(), ox: home.ox, oy: home.oy }); } else applyState(home); controls.update(); invalidate(); });
+  if (userMoved) { readState(); applyState({ ...state, t: state.t.clone(), ox: home.ox, oy: home.oy }); } else applyState(home); controls.update(); invalidate(); };
+addEventListener('resize', onResize);
 controls.addEventListener('change', invalidate);
 if (document.fonts && document.fonts.ready) void document.fonts.ready.then(() => { if (current) fitPanel(); });
 
@@ -1742,8 +1804,6 @@ else select(null, true);
 controls.update();
 if (INTROQ !== null && !VIEW && INTROQ < INTRO_T) { introStatic = true; root.classList.add('intro'); introPose(INTROQ); }
 else if (!STATIC && !REDUCED) { intro = { on: true }; root.classList.add('intro'); controls.enabled = false; introPose(0); }
-const fontsReady = Promise.race([(document.fonts && document.fonts.ready) || Promise.resolve(), new Promise(r => setTimeout(r, 2500))]);
-void Promise.all([...texLoads, fontsReady, signReady]).then(() => { lastKey = ''; invalidate(); frame(performance.now()); });
 /* ---------------------------------------------------------------- R4 story sheet: 더보기 -> slide deck + story */
 // `var`, not `const`: renderPanel reads STORY during the initial select() above, before this line runs. A const would still be in its temporal dead zone there and throw.
 var STORY = { butlerlee: {}, moum: {}, coffeeting: {}, 'matching-admin': {}, snode: {}, touchpoint: {} };   // slug -> data.story entry (filled just below)
@@ -1890,7 +1950,22 @@ if (storyUI) {
   if (current && STORY[current]) renderPanel(current);   // the first panel was drawn before STORY existed: draw it again so 더보기 is there
   if (QS.get('story') === '1' && VIEW && STORY[VIEW]) storyUI.open(VIEW, panel.querySelector('.more'), Math.max(1, parseInt(QS.get('slide'), 10) || 1));   // checks: ?view=<slug>&story=1[&slide=n]
 }
+await stage('view');
+/* ---------------------------------------------------------------- first frame */
+// What used to make the first frame one long task is done here in separate ones: the sky capture, the large texture uploads,
+// then every program compiled and linked in the background where the driver allows it.
+skyMat.uniforms.uTime.value = 12 + (INTROQ || 0); skyCap(); envDirty = false; envStamp = performance.now();
+await pause();
+for (const t of [groundTex, detailTex, splatTex, hTex, leafMat.map, signTex, billTex]) renderer.initTexture(t);
+await pause();
+{ renderer.setRenderTarget(post ? post.scenePass.rt : null); const mats = [...renderer.compile(scene, camera)]; renderer.setRenderTarget(null);
+  if (renderer.extensions.has('KHR_parallel_shader_compile')) for (const until = performance.now() + 4000; performance.now() < until && mats.some(m => !renderer.properties.get(m).currentProgram.isReady());) { await new Promise(r => window.setTimeout(r, 16)); if (dead) throw STOP; } }   // at most 4 s; the frame below links whatever is left
+await stage('shaders');
+{ const sz = renderer.getSize(new THREE.Vector2()); if (sz.x !== innerWidth || sz.y !== innerHeight) onResize(); }   // the window changed size while the world was being built
+lastKey = ''; invalidate(); frame(performance.now());
 
-  return { dispose: teardown };
-  } catch (err) { teardown(); throw err; }
+  };
+  // `done` resolves when the first frame is drawn or the island was disposed before that; it rejects when the world cannot be built (no WebGL2 context, a shader patch that missed)
+  const done = build().catch(err => { if (err === STOP) return; teardown(); fail(err && err.message || err); throw err; });
+  return { dispose: teardown, done };
 }

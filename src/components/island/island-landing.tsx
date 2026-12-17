@@ -1,7 +1,8 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { Component, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 import type { IslandData } from "@/island/data";
 import { getVisitorCount } from "@/components/visitor-count";
@@ -18,17 +19,27 @@ const closeIcon = (
   </svg>
 );
 
-/** three.js r170 renders with WebGL2 only. Asking here keeps a failed context out of the console. */
-function supportsWebGL2(): boolean {
-  try {
-    const context = document.createElement("canvas").getContext("webgl2");
+// three.js and the engine are their own chunk. Because this is rendered on the server too, Next.js puts a preload
+// for that chunk in the HTML: the download starts with the page instead of after hydration.
+const IslandEngine = dynamic(() => import("./island-engine"));
 
-    if (!context) return false;
-    context.getExtension("WEBGL_lose_context")?.loseContext();
+/**
+ * A chunk that fails to download (a deploy replaced it, or the network dropped) rejects while React renders
+ * IslandEngine. Only an error boundary can catch that, and without one the whole page is replaced by an error.
+ */
+class EngineBoundary extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
 
-    return true;
-  } catch {
-    return false;
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+
+  componentDidCatch() {
+    this.props.onFail();
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children;
   }
 }
 
@@ -69,43 +80,28 @@ function ProjectIndex({ data, headline, focusable }: IslandLandingProps & { focu
 }
 
 /**
- * The landing page: a 3D island of project sites. This component renders the static shell; the engine
- * (three.js, loaded on demand) fills the tabs, labels, panel and story sheet and owns everything inside them.
+ * The landing page: a 3D island of project sites. This component renders the static shell with a loading bar;
+ * the engine (three.js, its own chunk) fills the tabs, labels, panel and story sheet, owns everything inside
+ * them, and moves the bar until its first frame is drawn.
  */
 export function IslandLanding({ data, headline }: IslandLandingProps) {
   const rootRef = useRef<HTMLElement>(null);
+  const loadRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
+  const fail = useCallback(() => setFailed(true), []);
 
   // The site footer, which normally registers the visit, stays off "/", so the landing registers it itself.
   useEffect(() => {
     getVisitorCount().catch(() => {});
   }, []);
 
+  // The loading bar's first step: the page is hydrated, and the engine chunk is what is still on its way.
+  // The engine takes the bar from there (see STAGES in engine.js).
   useEffect(() => {
-    const root = rootRef.current;
+    const load = loadRef.current;
 
-    if (!root) return;
-    if (!supportsWebGL2()) {
-      setFailed(true);
-      return;
-    }
-
-    let cancelled = false;
-    let handle: { dispose(): void } | null = null;
-
-    import("@/island/engine")
-      .then(({ mount }) => {
-        if (!cancelled) handle = mount(root, data);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      });
-
-    return () => {
-      cancelled = true;
-      handle?.dispose();
-    };
-  }, [data]);
+    if (load && !load.style.getPropertyValue("--load")) load.style.setProperty("--load", "0.15");
+  }, []);
 
   return (
     <main ref={rootRef} className="island">
@@ -130,6 +126,22 @@ export function IslandLanding({ data, headline }: IslandLandingProps) {
       </div>
       {failed ? null : (
         <>
+          <EngineBoundary onFail={fail}>
+            <Suspense fallback={null}>
+              <IslandEngine rootRef={rootRef} data={data} onFail={fail} />
+            </Suspense>
+          </EngineBoundary>
+          {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the bar comes with its own caption lines, which a progress element cannot hold */}
+          <div ref={loadRef} className="load" id="load" role="progressbar" aria-label="섬을 불러오는 중" aria-valuemin={0} aria-valuemax={100} aria-valuenow={4}>
+            <p className="load-title">섬을 불러오는 중</p>
+            <i className="load-bar" aria-hidden="true">
+              <b />
+            </i>
+            <p className="load-note">
+              <span className="load-step">3D 엔진을 받는 중</span>
+              <span className="load-files" />
+            </p>
+          </div>
           <div className="labels" id="labels" />
           <aside className="panel" id="panel" aria-live="polite" />
           <div className="time" id="time">
@@ -217,6 +229,7 @@ export function IslandLanding({ data, headline }: IslandLandingProps) {
         </>
       )}
       <noscript>
+        <style>{".island .load{display:none}"}</style>
         <div className="fb">
           <ProjectIndex data={data} headline={headline} focusable />
         </div>

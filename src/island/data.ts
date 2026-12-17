@@ -2,8 +2,17 @@ import type { CaseChapter, CaseFact, CaseMedia, CaseOutcome, CaseTakeaway } from
 import { labProjects } from "@/content/lab";
 import { getProjectBySlug, projects, type Project, type ProjectKind } from "@/content/projects";
 
+import screens from "./screens.json";
+
 /** The landing headline, one entry per line. The island's billboard carries the same two lines. */
 export const islandHeadline = ["운영 병목을 제품으로 바꿔", "비용·매출을 숫자로 증명하는 0→1 PM"] as const;
+
+/** A picture small enough for the landing's first load, made by scripts/build-island-screens.mjs. */
+export type IslandScreen = {
+  src: string;
+  width: number;
+  height: number;
+};
 
 export type IslandProject = {
   slug: string;
@@ -13,8 +22,8 @@ export type IslandProject = {
   role: string;
   period: string;
   accent: string;
-  /** Panel thumbnail and the screen on the project's site in the world. */
-  card: string;
+  /** Panel thumbnail and the screen on the project's site in the world: the card, scaled down. */
+  screen: IslandScreen;
   kind: ProjectKind;
   facts: readonly CaseFact[];
 };
@@ -25,7 +34,8 @@ export type IslandLab = {
   year: string;
   tagline: string;
   stack: readonly string[];
-  img: string;
+  /** Panel thumbnail and the screen on the lab site in the world: the lab shot, scaled down. */
+  screen: IslandScreen;
   link: string;
 };
 
@@ -57,6 +67,19 @@ export type IslandData = {
 const asset = (path: string) => `/${path}`;
 
 const media = (item: CaseMedia): CaseMedia => ({ ...item, src: asset(item.src) });
+
+/** The scaled-down copy of `source`. Throws when the copy is missing or was made from another file. */
+function screen(name: string, source: string): IslandScreen {
+  const entry = (screens as Record<string, { source: string; width: number; height: number }>)[name];
+
+  if (!entry || entry.source !== source) {
+    throw new Error(
+      `No island screen for ${source}: add it to scripts/build-island-screens.mjs and run the script.`,
+    );
+  }
+
+  return { src: asset(`island/screens/${name}.webp`), width: entry.width, height: entry.height };
+}
 
 function chapter({ diagram: _diagram, ...rest }: CaseChapter): IslandChapter {
   return rest.media ? { ...rest, media: rest.media.map(media) } : rest;
@@ -94,7 +117,7 @@ export function buildIslandData(): IslandData {
       role: project.role,
       period: project.period ?? "",
       accent: project.media.accent,
-      card: asset(project.media.card),
+      screen: screen(project.slug, project.media.card),
       kind: project.kind,
       facts: project.story.facts,
     })),
@@ -107,7 +130,7 @@ export function buildIslandData(): IslandData {
         year: project?.period ?? entry.year,
         tagline: project?.overviewLine ?? entry.tagline,
         stack: entry.stack,
-        img: asset(entry.image),
+        screen: screen(`lab-${entry.slug}`, entry.image),
         link: entry.link,
       };
     }),

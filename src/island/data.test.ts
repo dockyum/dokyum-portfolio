@@ -2,9 +2,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { labProjects } from "@/content/lab";
 import { projects } from "@/content/projects";
 
 import { buildIslandData, islandHeadline } from "./data";
+import screens from "./screens.json";
 
 const data = buildIslandData();
 const engine = readFileSync(join(process.cwd(), "src/island/engine.js"), "utf8");
@@ -31,7 +33,6 @@ describe("island data", () => {
         role: project.role,
         period: project.period,
         accent: project.media.accent,
-        card: `/${project.media.card}`,
         kind: project.kind,
       });
       expect(entry.facts).toEqual(project.story.facts);
@@ -73,10 +74,33 @@ describe("island data", () => {
     }
   });
 
+  it("gives every panel and site screen a scaled-down copy of its card or lab shot", () => {
+    const manifest: Record<string, { source: string; width: number; height: number }> = screens;
+    const expected = [
+      ...projects.map((project) => [project.slug, project.media.card] as const),
+      ...labProjects.map((entry) => [`lab-${entry.slug}`, entry.image] as const),
+    ];
+
+    expect(Object.keys(manifest).toSorted()).toEqual(expected.map(([name]) => name).toSorted());
+    for (const [name, source] of expected) {
+      const { width, height } = manifest[name];
+
+      expect(manifest[name].source, name).toBe(source);
+      expect(Math.max(width, height), name).toBeLessThanOrEqual(768);
+      expect(existsSync(publicFile(`island/screens/${name}.webp`)), name).toBe(true);
+    }
+    expect([...data.projects, ...data.lab].map(({ screen }) => screen.src)).toEqual(
+      expected.map(([name]) => `/island/screens/${name}.webp`),
+    );
+    for (const { screen } of [...data.projects, ...data.lab]) {
+      expect(screen.width * screen.height).toBeGreaterThan(0);
+    }
+  });
+
   it("points every image at a file under public", () => {
     const sources = [
-      ...data.projects.map(({ card }) => card),
-      ...data.lab.map(({ img }) => img),
+      ...data.projects.map(({ screen }) => screen.src),
+      ...data.lab.map(({ screen }) => screen.src),
       ...Object.values(data.story).flatMap((story) => [
         story.hero.src,
         ...story.chapters.flatMap(({ media = [] }) => media.map(({ src }) => src)),
