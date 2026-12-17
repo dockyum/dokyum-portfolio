@@ -224,7 +224,7 @@ test("leaving the island and coming back starts it again without errors", async 
 
   await page.goBack();
   await expect(island(page)).toHaveAttribute("data-ready", "1", { timeout: 60_000 });
-  await expect(page.getByRole("tab")).toHaveCount(7);
+  await expect(page.getByRole("tab")).toHaveCount(9);
   expect(errors).toEqual([]);
 });
 
