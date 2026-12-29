@@ -6,13 +6,14 @@ import { careerEntries, educationEntries, independentEntries } from "./career";
 describe("career content", () => {
   it("keeps the resume's reverse chronology of employment from 2018", () => {
     expect(careerEntries.map(({ company }) => company)).toEqual([
+      "씨그로",
       "서우노드",
       "커피팅주식회사",
       "프라우들리",
       "룩코",
       "올스케이프",
     ]);
-    expect(careerEntries[0].period).toBe("2025.05–2026.01");
+    expect(careerEntries[0].period).toBe("2026.09–현재");
     expect(careerEntries.at(-1)?.period).toBe("2018.12–2020.10");
   });
 
