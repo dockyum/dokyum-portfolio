@@ -25,6 +25,14 @@ export type IndependentEntry = {
 
 export const careerEntries = [
   {
+    period: "2026.09–현재",
+    company: "씨그로",
+    role: "AI PM / Consultant",
+    summary: "IT 컨설팅·개발 브랜드 리트머스에서 금융 투자 서비스 AIM 운영 PM을 맡고, 기획·일정·개발·유지보수를 Claude Code 기반으로 직접 실행합니다.",
+    highlights: ["문의 없이 스스로 처리한 이용자 88% → 94% (1개월)", "팡심(eSIM 판매) 앱 개발"],
+    projectSlugs: [],
+  },
+  {
     period: "2025.05–2026.01",
     company: "서우노드",
     role: "PM",

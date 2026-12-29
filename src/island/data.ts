@@ -100,6 +100,7 @@ function screen(name: string, source: string): IslandScreen {
 const pastSites = [
   { slug: "sigonggan", name: "시공간", company: "올스케이프" },
   { slug: "acloset", name: "Acloset", company: "룩코" },
+  { slug: "aim", name: "AIM", company: "씨그로" },
 ] as const;
 
 function past({ slug, name, company }: (typeof pastSites)[number]): IslandPast {

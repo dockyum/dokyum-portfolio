@@ -19,7 +19,7 @@ describe("island data", () => {
     const siteSlugs = [...sites.matchAll(/^\s*'([a-z-]+)':/gm)].map((match) => match[1]);
     const known = new Set([...data.projects, ...data.lab, ...data.past].map(({ slug }) => slug));
 
-    expect(siteSlugs).toHaveLength(11);
+    expect(siteSlugs).toHaveLength(12);
     expect(siteSlugs.filter((slug) => !known.has(slug))).toEqual([]);
   });
 
@@ -40,12 +40,13 @@ describe("island data", () => {
     }
   });
 
-  it("tells the two earlier jobs in the career page's words, oldest first, with the title alone", () => {
+  it("tells the small career sites in the career page's words, oldest first, with the title alone", () => {
     const entryOf = (company: string) => careerEntries.find((entry) => entry.company === company)!;
 
     expect(data.past.map(({ slug, name, company, role }) => ({ slug, name, company, role }))).toEqual([
       { slug: "sigonggan", name: "시공간", company: "올스케이프", role: "Founder/CEO" },
       { slug: "acloset", name: "Acloset", company: "룩코", role: "Frontend Developer" },
+      { slug: "aim", name: "AIM", company: "씨그로", role: "AI PM / Consultant" },
     ]);
     for (const site of data.past) {
       const entry = entryOf(site.company);

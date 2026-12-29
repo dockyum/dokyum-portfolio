@@ -87,6 +87,7 @@ const SITES = {
   'coffeeting':        { ...campusAt(-23, 2), rot: CAMPUS.rot, w: 44, d: 30, h: CAMPUS.h, az: -0.40, top: 13, dist: 98,  gate: [-23, 18.6, 0, 1] },
   'matching-admin':    { ...campusAt(24, 0),  rot: CAMPUS.rot, w: 46, d: 34, h: CAMPUS.h, az: -0.58, top: 29, dist: 106, gate: [5, 17.8, 0, 1] },
   'snode':             { x: 140,   z: 37,    rot: 0.08,  w: 44,   d: 34,   h: 4.8, az: -0.62, top: 31, dist: 120, gate: [22.8, 4, 1, 0] },
+  'aim':               { x: 149,   z: -16,   rot: 0.02,  w: 17,   d: 15,   h: 4.6, az: -0.42, top: 10, dist: 50,  gate: [0, 8, 0, 1], small: 1 },   // the current job: a small site across the road from Snode
   'touchpoint':        { x: 184,   z: -18,   rot: 0.03,  w: 21,   d: 17.5, h: 4.4, az: -0.42, top: 12, dist: 58,  gate: [0, 9.4, 0, 1], lab: 1 },
   'hidden-local':      { x: 196.5, z: 10.5,  rot: -0.04, w: 20,   d: 17,   h: 4.4, az: -0.42, top: 8,  dist: 56,  gate: [0, -9.1, 0, -1], lab: 1 },
   'drone-gesture-dss': { x: 209,   z: -17.5, rot: -0.03, w: 20.5, d: 17,   h: 4.4, az: -0.42, top: 9,  dist: 56,  gate: [0, 9.1, 0, 1], lab: 1 },
@@ -783,6 +784,28 @@ const BUILD = {
     S.box(2.0, 0.1, 0.55, 6.3, 0.56, 5.6, '#8a6a4f', 0, 0); for (const sx of [-0.8, 0.8]) S.box(0.1, 0.42, 0.5, 6.3 + sx, 0.14, 5.6, '#3a3b40');
     lamp(c, 7.4, 2.4, 3.0); tree(S, -7.5, 0.2, 0.85, '#73894a');
     [[-0.4, 3.2, '#e8dcc8'], [4.6, 3.4, '#4f6b8a']].forEach(([x, z, cl]) => person(S, x, z, cl));
+  },
+
+  // AIM (씨그로 · 리트머스): a small glass office for a financial investment service, a ticker band over the door and a chart board out front
+  aim(c) { const { S, G, X, st } = c, W = st.w; pad(c, '#d6d3cc'); S.box(W - 1.6, 0.04, 6, 0, 0.14, 3.7, '#c4c0b6', 0, 0);
+    const bx = -1.6, bz = -3.6, bw = 10.4, bd = 6.0, fz = bz + bd / 2, fr = '#2c3138';
+    S.box(bw, 0.5, bd, bx, 0.14, bz, '#9aa0a6');                                    // plinth
+    for (const [y, hh] of [[0.64, 2.5], [3.34, 2.4]]) {                              // two glazed floors
+      for (const sx of [-1, 1]) S.box(0.22, hh, bd, bx + sx * (bw / 2 - 0.11), y, bz, fr);
+      X.box(bw - 0.44, hh - 0.2, 0.06, bx, y + 0.1, fz - 0.03, '#bcd3e2'); X.box(bw - 0.44, hh - 0.2, 0.06, bx, y + 0.1, bz - bd / 2 + 0.03, '#bcd3e2');
+      S.box(bw, 0.2, bd, bx, y + hh, bz, '#e9e6df', 0, 0);
+      for (let k = -2; k <= 2; k++) S.box(0.1, hh, 0.12, bx + k * 2.0, y, fz, fr, 0, 0);
+    }
+    S.box(bw + 0.3, 0.3, bd + 0.3, bx, 5.94, bz, '#30353c', 0, 0);                  // roof slab
+    G.box(bw - 1.2, 0.34, 0.08, bx, 2.82, fz + 0.06, '#3fc27a');                     // ticker band between the floors
+    for (let k = 0; k < 9; k++) G.box(0.5, 0.08, 0.04, bx - 4 + k * 1.0, 2.95 - 0.1 * (k % 3), fz + 0.12, k % 3 === 1 ? '#e45b5b' : '#f1ede3');
+    G.box(1.6, 2.1, 0.06, bx, 0.64, fz + 0.04, WARM);                                // lit doorway
+    // chart board: a framed screen on two legs with candle bars rising to the right
+    c.at(-5.4, 0.14, 1.6, 0.35, () => { for (const sx of [-1, 1]) S.box(0.14, 1.6, 0.14, sx * 1.6, 0, 0, fr, 0, 0); S.box(3.6, 2.3, 0.18, 0, 1.5, 0, fr, 0, 0); G.box(3.3, 2.0, 0.04, 0, 1.65, 0.1, '#16222c');
+      const hs = [0.5, 0.8, 0.6, 1.0, 0.9, 1.3, 1.2, 1.6]; hs.forEach((h, k) => G.box(0.22, h * 0.9, 0.03, -1.3 + k * 0.37, 1.85, 0.13, k && h < hs[k - 1] ? '#e45b5b' : '#3fc27a')); });
+    S.box(2.0, 0.1, 0.55, 5.6, 0.56, 3.4, '#8a6a4f', 0, 0); for (const sx of [-0.8, 0.8]) S.box(0.1, 0.42, 0.5, 5.6 + sx, 0.14, 3.4, '#3a3b40');
+    lamp(c, 7.2, 1.6, 3.0); tree(S, -7.4, -5.6, 0.8, '#6f8a4c');
+    [[-1.0, 3.0, '#2f5f8f'], [2.2, 3.6, '#e8dcc8'], [4.2, 4.6, '#3f4a57']].forEach(([x, z, cl]) => person(S, x, z, cl));
   },
 
   butlerlee(c) { const { S, G, st } = c, W = st.w, D = st.d; pad(c, '#dccdb1');
